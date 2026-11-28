@@ -56,34 +56,6 @@
         "multi": false,
         "hide": 0,
         "options": []
-      },
-      {
-        "type": "query",
-        "name": "ip",
-        "label": "Meter",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "${datasource}"
-        },
-        "query": {
-          "query": "label_values(ab_meter_up{job=~\"$job\"}, ip)",
-          "refId": "ip"
-        },
-        "definition": "label_values(ab_meter_up{job=~\"$job\"}, ip)",
-        "refresh": 2,
-        "sort": 1,
-        "includeAll": true,
-        "multi": true,
-        "current": {
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
-        },
-        "hide": 0,
-        "options": []
       }
     ]
   },
@@ -386,7 +358,7 @@
     {
       "id": 6,
       "type": "row",
-      "title": "Meter $ip",
+      "title": "Meter East Feeder and 40ft (10.16.130.50)",
       "collapsed": false,
       "panels": [],
       "gridPos": {
@@ -394,14 +366,13 @@
         "y": 5,
         "w": 24,
         "h": 1
-      },
-      "repeat": "ip"
+      }
     },
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Voltage [V] - $ip",
-      "description": "10 trace(s): every parameter of this meter with unit 'V'.",
+      "title": "Voltage [V] - East Feeder and 40ft",
+      "description": "28 trace(s): every parameter of this meter with unit 'V'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -410,7 +381,7 @@
         "x": 0,
         "y": 6,
         "w": 24,
-        "h": 10
+        "h": 20
       },
       "targets": [
         {
@@ -419,8 +390,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"V\"}",
-          "legendFormat": "{{parameter}}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"V\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
           "range": true,
           "instant": false
         }
@@ -470,17 +441,17 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Current [A] - $ip",
-      "description": "9 trace(s): every parameter of this meter with unit 'A'.",
+      "title": "Current [A] - East Feeder and 40ft",
+      "description": "26 trace(s): every parameter of this meter with unit 'A'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 26,
         "w": 24,
-        "h": 10
+        "h": 18
       },
       "targets": [
         {
@@ -489,8 +460,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"A\"}",
-          "legendFormat": "{{parameter}}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"A\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
           "range": true,
           "instant": false
         }
@@ -540,15 +511,15 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Real power [W] - $ip",
-      "description": "7 trace(s): every parameter of this meter with unit 'W'.",
+      "title": "Real power [W] - East Feeder and 40ft",
+      "description": "12 trace(s): every parameter of this meter with unit 'W'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 44,
         "w": 24,
         "h": 10
       },
@@ -559,8 +530,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"W\"}",
-          "legendFormat": "{{parameter}}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"W\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
           "range": true,
           "instant": false
         }
@@ -610,16 +581,16 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Reactive power [VAR] - $ip",
-      "description": "2 trace(s): every parameter of this meter with unit 'VAR'.",
+      "title": "Reactive power [VAR] - East Feeder and 40ft",
+      "description": "11 trace(s): every parameter of this meter with unit 'VAR'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 0,
-        "y": 36,
-        "w": 12,
+        "y": 54,
+        "w": 24,
         "h": 10
       },
       "targets": [
@@ -629,8 +600,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"VAR\"}",
-          "legendFormat": "{{parameter}}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"VAR\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
           "range": true,
           "instant": false
         }
@@ -663,7 +634,7 @@
         "legend": {
           "showLegend": true,
           "displayMode": "table",
-          "placement": "bottom",
+          "placement": "right",
           "calcs": [
             "lastNotNull",
             "min",
@@ -680,16 +651,16 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Apparent power [VA] - $ip",
-      "description": "3 trace(s): every parameter of this meter with unit 'VA'.",
+      "title": "Apparent power [VA] - East Feeder and 40ft",
+      "description": "12 trace(s): every parameter of this meter with unit 'VA'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 12,
-        "y": 36,
-        "w": 12,
+        "x": 0,
+        "y": 64,
+        "w": 24,
         "h": 10
       },
       "targets": [
@@ -699,8 +670,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"VA\"}",
-          "legendFormat": "{{parameter}}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"VA\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
           "range": true,
           "instant": false
         }
@@ -733,7 +704,7 @@
         "legend": {
           "showLegend": true,
           "displayMode": "table",
-          "placement": "bottom",
+          "placement": "right",
           "calcs": [
             "lastNotNull",
             "min",
@@ -750,17 +721,17 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Power factor [%] - $ip",
-      "description": "4 trace(s): every parameter of this meter with unit '%'.",
+      "title": "Power factor [%] - East Feeder and 40ft",
+      "description": "24 trace(s): every parameter of this meter with unit '%'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 0,
-        "y": 46,
-        "w": 12,
-        "h": 11
+        "y": 74,
+        "w": 24,
+        "h": 17
       },
       "targets": [
         {
@@ -769,8 +740,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"%\"}",
-          "legendFormat": "{{parameter}}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"%\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
           "range": true,
           "instant": false
         }
@@ -803,7 +774,7 @@
         "legend": {
           "showLegend": true,
           "displayMode": "table",
-          "placement": "bottom",
+          "placement": "right",
           "calcs": [
             "lastNotNull",
             "min",
@@ -820,15 +791,15 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Frequency [Hz] - $ip",
-      "description": "3 trace(s): every parameter of this meter with unit 'Hz'.",
+      "title": "Frequency [Hz] - East Feeder and 40ft",
+      "description": "2 trace(s): every parameter of this meter with unit 'Hz'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 12,
-        "y": 46,
+        "x": 0,
+        "y": 91,
         "w": 12,
         "h": 10
       },
@@ -839,8 +810,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"Hz\"}",
-          "legendFormat": "{{parameter}}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"Hz\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
           "range": true,
           "instant": false
         }
@@ -890,15 +861,15 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Real energy [kWh] - $ip",
-      "description": "1 trace(s): every parameter of this meter with unit 'kWh'.",
+      "title": "Real energy [kWh] - East Feeder and 40ft",
+      "description": "3 trace(s): every parameter of this meter with unit 'kWh'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 0,
-        "y": 57,
+        "x": 12,
+        "y": 91,
         "w": 12,
         "h": 10
       },
@@ -909,7 +880,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"kWh\"}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"kWh\"}",
           "legendFormat": "{{parameter}}",
           "range": true,
           "instant": false
@@ -960,15 +931,15 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Reactive energy [kVARh] - $ip",
-      "description": "1 trace(s): every parameter of this meter with unit 'kVARh'.",
+      "title": "Reactive energy [kVARh] - East Feeder and 40ft",
+      "description": "3 trace(s): every parameter of this meter with unit 'kVARh'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 12,
-        "y": 57,
+        "x": 0,
+        "y": 101,
         "w": 12,
         "h": 10
       },
@@ -979,7 +950,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"kVARh\"}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"kVARh\"}",
           "legendFormat": "{{parameter}}",
           "range": true,
           "instant": false
@@ -1030,87 +1001,17 @@
     {
       "id": 16,
       "type": "timeseries",
-      "title": "Apparent energy [kVAh] - $ip",
-      "description": "1 trace(s): every parameter of this meter with unit 'kVAh'.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 67,
-        "w": 12,
-        "h": 10
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"kVAh\"}",
-          "legendFormat": "{{parameter}}",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "suffix: kVAh",
-          "decimals": null,
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "auto",
-            "pointSize": 4,
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "showLegend": true,
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull",
-            "min",
-            "max",
-            "mean"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 17,
-      "type": "timeseries",
-      "title": "Time [s] - $ip",
-      "description": "1 trace(s): every parameter of this meter with unit 's'.",
+      "title": "Time [s] - East Feeder and 40ft",
+      "description": "5 trace(s): every parameter of this meter with unit 's'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 12,
-        "y": 67,
+        "y": 101,
         "w": 12,
-        "h": 10
+        "h": 13
       },
       "targets": [
         {
@@ -1119,7 +1020,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"s\"}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"s\"}",
           "legendFormat": "{{parameter}}",
           "range": true,
           "instant": false
@@ -1168,17 +1069,17 @@
       }
     },
     {
-      "id": 18,
+      "id": 17,
       "type": "timeseries",
-      "title": "Time [min] - $ip",
-      "description": "1 trace(s): every parameter of this meter with unit 'min'.",
+      "title": "Time [min] - East Feeder and 40ft",
+      "description": "2 trace(s): every parameter of this meter with unit 'min'.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 0,
-        "y": 77,
+        "y": 114,
         "w": 12,
         "h": 10
       },
@@ -1189,7 +1090,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"min\"}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"min\"}",
           "legendFormat": "{{parameter}}",
           "range": true,
           "instant": false
@@ -1238,9 +1139,9 @@
       }
     },
     {
-      "id": 19,
+      "id": 18,
       "type": "timeseries",
-      "title": "Time [ms] - $ip",
+      "title": "Time [ms] - East Feeder and 40ft",
       "description": "1 trace(s): every parameter of this meter with unit 'ms'.",
       "datasource": {
         "type": "prometheus",
@@ -1248,7 +1149,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 77,
+        "y": 114,
         "w": 12,
         "h": 10
       },
@@ -1259,7 +1160,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"ms\"}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"ms\"}",
           "legendFormat": "{{parameter}}",
           "range": true,
           "instant": false
@@ -1308,18 +1209,18 @@
       }
     },
     {
-      "id": 20,
+      "id": 19,
       "type": "table",
-      "title": "Configuration and status (no unit) - $ip",
+      "title": "Configuration and status (no unit) - East Feeder and 40ft",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 0,
-        "y": 87,
+        "y": 124,
         "w": 24,
-        "h": 21
+        "h": 24
       },
       "description": "Readings without a physical unit: configuration numbers, status words, counters.",
       "targets": [
@@ -1329,7 +1230,932 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ab_meter_value{job=~\"$job\", ip=~\"$ip\", unit=\"\"}",
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.50\", unit=\"\"}",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "ip": true,
+              "unit": true
+            },
+            "indexByName": {
+              "table": 0,
+              "parameter": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "table": "Table",
+              "parameter": "Parameter",
+              "Value": "Value"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Table",
+            "desc": false
+          }
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Meter Main Site Feeder (10.16.130.54)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 148,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Voltage [V] - Main Site Feeder",
+      "description": "28 trace(s): every parameter of this meter with unit 'V'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 149,
+        "w": 24,
+        "h": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"V\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "volt",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Current [A] - Main Site Feeder",
+      "description": "26 trace(s): every parameter of this meter with unit 'A'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 169,
+        "w": 24,
+        "h": 18
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"A\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "amp",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Real power [W] - Main Site Feeder",
+      "description": "12 trace(s): every parameter of this meter with unit 'W'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 187,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"W\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Reactive power [VAR] - Main Site Feeder",
+      "description": "11 trace(s): every parameter of this meter with unit 'VAR'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 197,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"VAR\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "voltampreact",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Apparent power [VA] - Main Site Feeder",
+      "description": "12 trace(s): every parameter of this meter with unit 'VA'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 207,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"VA\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "voltamp",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Power factor [%] - Main Site Feeder",
+      "description": "24 trace(s): every parameter of this meter with unit '%'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 217,
+        "w": 24,
+        "h": 17
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"%\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "Frequency [Hz] - Main Site Feeder",
+      "description": "2 trace(s): every parameter of this meter with unit 'Hz'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 234,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"Hz\"}",
+          "legendFormat": "{{parameter}} ({{table}})",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "hertz",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Real energy [kWh] - Main Site Feeder",
+      "description": "3 trace(s): every parameter of this meter with unit 'kWh'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 234,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"kWh\"}",
+          "legendFormat": "{{parameter}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Reactive energy [kVARh] - Main Site Feeder",
+      "description": "3 trace(s): every parameter of this meter with unit 'kVARh'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 244,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"kVARh\"}",
+          "legendFormat": "{{parameter}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: kVARh",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Time [s] - Main Site Feeder",
+      "description": "5 trace(s): every parameter of this meter with unit 's'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 244,
+        "w": 12,
+        "h": 13
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"s\"}",
+          "legendFormat": "{{parameter}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Time [min] - Main Site Feeder",
+      "description": "2 trace(s): every parameter of this meter with unit 'min'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 257,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"min\"}",
+          "legendFormat": "{{parameter}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Time [ms] - Main Site Feeder",
+      "description": "1 trace(s): every parameter of this meter with unit 'ms'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 257,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"ms\"}",
+          "legendFormat": "{{parameter}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 33,
+      "type": "table",
+      "title": "Configuration and status (no unit) - Main Site Feeder",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 267,
+        "w": 24,
+        "h": 24
+      },
+      "description": "Readings without a physical unit: configuration numbers, status words, counters.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "ab_meter_value{job=~\"$job\", ip=\"10.16.130.54\", unit=\"\"}",
           "format": "table",
           "instant": true,
           "range": false
