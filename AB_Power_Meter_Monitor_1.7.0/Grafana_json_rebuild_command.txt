@@ -1,0 +1,10 @@
+python ab_grafana_dashboard.py \
+  --ips 10.16.130.50,10.16.130.54 \
+  --names "10.16.130.50=Maser building,10.16.130.54=Lab" \
+  --out monitoring/grafana/dashboards/ab_power_meters.json
+ 
+python ab_grafana_dashboard.py `
+--ips 10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54 `
+--names "10.16.130.50=East Feeder and 40ft,10.16.130.51=GBT,10.16.130.52=20m and 85-1 and Interferometer,10.16.130.53=140ft,10.16.130.54=Main Site Feeder" `
+--layout repeat `
+--out monitoring/grafana/dashboards/ab_power_meters.json
