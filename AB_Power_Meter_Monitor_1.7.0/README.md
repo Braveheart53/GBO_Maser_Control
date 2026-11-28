@@ -200,7 +200,7 @@ Veusz output is now written natively with `vszh5_writer.py` (h5py) — the
 | `ab_check_meters.py` | **0.0.1** | Are two meters really different? Live check (reported IP, serial, page hashes, readings) and CSV comparison, with a verdict |
 | `prototypes/pyqtgraph_live_preview.py` | 0.0.2 | Stand‑alone viewer (no files written) on `ab_live_plots.MeterPanel` |
 | `ab_grafana_dashboard.py` | **0.0.1** | Builds (and uploads) the Grafana dashboard from the meters' dict |
-| `monitoring/` | 0.0.1 – 0.0.2 | Prometheus config, Grafana provisioning + dashboard JSON, systemd units (single-run timer, Prometheus, Pushgateway), Windows scripts, `README_monitoring.md` / `.pdf` |
+| `monitoring/` | 0.0.1 – 0.0.3 | Prometheus config, Grafana provisioning + dashboard JSON, systemd units (single-run timer, Prometheus, Pushgateway), Windows scripts, `README_monitoring.md` / `.pdf` |
 | `ab_meter_caller.py` | **1.3.0** | Drive the monitor one poll at a time from Python |
 | `ab_caller_Example.py` | 1.2.0 | Usage examples (Spyder cells) |
 | `ab_ramflush_off_Example.py` | 1.1.0 | Caller + Prometheus with RAM flush off |
@@ -565,9 +565,16 @@ GRAFANA_TOKEN=glsa_... python ab_grafana_dashboard.py --grafana-url http://local
 Overview row (meter UP / DOWN / STALE, seconds since the last poll, poll
 duration, fresh tables) and one row per meter with one panel per unit — every
 parameter of that unit is a trace of the same plot; values without a unit form
-a table. `monitoring/grafana/dashboards/ab_power_meters.json` (repeated rows)
-works for any meters without rebuilding. Provisioning, Prometheus jobs,
-single‑run timer, RHEL 9 and Windows steps:
+a table. The dashboard JSON only *queries* Prometheus — the meters shown are
+the ones the **exporter** polls (`--ips`). The shipped
+`monitoring/grafana/dashboards/ab_power_meters.json` is a per‑meter build
+(repo `e622f0f`, 2026‑11‑27) with rows for 10.16.130.50 *East Feeder and 40ft*
+and 10.16.130.54 *Main Site Feeder*; the builder leaves out any meter that does
+not answer during its one poll, so rebuild when all meters answer or use
+`--layout repeat` (rows follow `ab_meter_up`). Five‑meter command, site meter
+table, Prometheus checklist and the *127.0.0.x* clean‑up (emulator data):
+[`monitoring/README_monitoring.md`](monitoring/README_monitoring.md) 0.0.3.
+Provisioning, Prometheus jobs, single‑run timer, RHEL 9 and Windows steps:
 [`monitoring/README_monitoring.md`](monitoring/README_monitoring.md).
 
 ![Per-meter dashboard (emulated meters)](monitoring/grafana/ab_power_meters_example.png)
@@ -749,6 +756,7 @@ sudo userdel abmeter; sudo rm -rf /opt/abmeter        # optional
 
 | Component | Version | Change |
 |---|---|---|
+| monitoring docs | 0.0.3 | 2026‑11‑28: dashboard JSON is now the per‑meter build (repo `e622f0f`); documented that the builder skips meters that do not answer, that the exporter's `--ips` decides what is shown, the five site meters, a Prometheus checklist and the 127.0.0.x (emulator data) clean‑up. No code change. |
 | monitor | 1.7.0 | Interactive pyqtgraph plots (`ab_live_plots.py` 0.1.0): tab per meter, plot per unit, crosshair + legend column, zoom/pan while updating, identity line, gaps, fallback to pictures; `preview_groups()`, `meter_identity()`, `reported_ips` in the poll status. |
 | requirements | 1.7.0 | + pyqtgraph; Python 3.7: PySide6 6.2.4 + pyqtgraph 0.12.4. |
 | tests | 0.0.1 – 0.0.4 | `test_live_plots.py`, `live_plot_memory_check.py`; GUI soak 0.0.3 (fails on a silent fallback); runner 0.0.4 (+ live_plots; Python 3.7 package detection). 11/11 on 3.12.3 and 3.7.12. |

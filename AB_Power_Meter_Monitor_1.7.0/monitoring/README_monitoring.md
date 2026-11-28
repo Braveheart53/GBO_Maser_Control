@@ -1,7 +1,7 @@
 ---
 title: AB Power Meters - Prometheus and Grafana set-up
-version: 0.0.2
-date: 2026-10-27
+version: 0.0.3
+date: 2026-11-28
 author: William W. Wallace, NRAO/GBO
 ---
 
@@ -127,22 +127,123 @@ the dashboard's *Data source* drop‑down.
    with a service‑account token (Editor) in the environment variable
    `GRAFANA_TOKEN` (never on the command line).
 
-**Which JSON.** `grafana/dashboards/ab_power_meters.json` works at once for any
-meters: one row is repeated for every IP the exporter reports (variable
-*Meter*). For fixed rows with friendly names, built from what the real meters
-return, run on a host that can reach them:
+**The dashboard JSON contains no data and polls nothing.** Every panel is a
+PromQL query against Prometheus; the only IP addresses in it are label
+*filters* (`ip="10.16.130.50"`). What a panel shows is whatever the exporter
+polled and Prometheus stored under that `ip` label — so the meter list that
+matters is the **exporter's** `--ips`, not the JSON.
+
+**Which JSON.** Two layouts are built by `ab_grafana_dashboard.py`:
+
+| Layout | Rows | When a meter is added |
+|---|---|---|
+| `--layout per-ip` (default) | one fixed row per meter **that answered while the JSON was built**, with friendly names from `--names` | rebuild the JSON |
+| `--layout repeat` | one row repeated by Grafana for every `ip` in `ab_meter_up` (variable *Meter*) | nothing to do — the row appears by itself |
+
+Since repository commit `e622f0f` (2026‑11‑27) the shipped
+`grafana/dashboards/ab_power_meters.json` is a **per‑ip** build with two rows,
+*East Feeder and 40ft (10.16.130.50)* and *Main Site Feeder (10.16.130.54)*.
+Build it on a host that can reach the meters (PowerShell: line continuation
+with a back‑tick; cmd: `^`; Linux: `\`):
 
 ```
-python ab_grafana_dashboard.py --ips 10.16.130.50,10.16.130.54 ^
-       --names "10.16.130.50=Maser building,10.16.130.54=Lab" ^
-       --out monitoring/grafana/dashboards/ab_power_meters.json
+# PowerShell - the same command as one --names string, split for readability
+$names = "10.16.130.50=East Feeder and 40ft," +
+         "10.16.130.51=GBT," +
+         "10.16.130.52=20m and 85-1 and Interferometer," +
+         "10.16.130.53=140ft," +
+         "10.16.130.54=Main Site Feeder"
+python ab_grafana_dashboard.py `
+  --ips 10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54 `
+  --names $names `
+  --out monitoring/grafana/dashboards/ab_power_meters.json
 ```
 
-(`^` continues a line in cmd; use `\` on Linux.) The builder polls the meters
-once (headless, no files except the dashboard JSON) and makes one panel per
-unit each meter actually reported. Other inventory sources:
-`--from-prometheus http://prometheus:9090`, `--from-exporter
-http://host:9184/metrics`, `--from-json line.json`.
+The default inventory source (`--from-poll`) polls the meters **once**
+(headless, no files except the dashboard JSON) and makes one panel per unit
+that each meter actually reported. **A meter that does not answer during that
+one poll gets no row**; the builder then prints
+`WARNING: no answer from … - not in the dashboard`. This is why the shipped
+JSON has rows for .50 and .54 only although five IPs were passed. To get all
+five rows, either
+
+1. rebuild when every meter answers (check first with `python ab_check_meters.py`), or
+2. build `--layout repeat` (rows follow `ab_meter_up`; a meter that is down still
+   gets a row, shown *DOWN*), or
+3. let the exporter poll all five for a while and build from what Prometheus
+   stored: `--from-prometheus http://prometheus:9090` (only meters that have
+   reported values appear).
+
+Other inventory sources: `--from-exporter http://host:9184/metrics`,
+`--from-json line.json`.
+
+**Site meters (2026‑11).**
+
+| IP | Name (`--names`) | In the shipped JSON |
+|---|---|---|
+| 10.16.130.50 | East Feeder and 40ft | yes |
+| 10.16.130.51 | GBT | no (did not answer during the build) |
+| 10.16.130.52 | 20m and 85-1 and Interferometer | no (did not answer during the build) |
+| 10.16.130.53 | 140ft | no (did not answer during the build) |
+| 10.16.130.54 | Main Site Feeder | yes |
+
+**The exporter must poll the same meters.** The monitor's `IP_LIST`, the
+exporter's default, and the shipped `windows/ab_exporter_continuous.bat` /
+`ab_exporter_once.bat` (`set "IPS=10.16.130.50,10.16.130.54"`) list two
+meters. For five, start the exporter with all five — in both `.bat` files:
+
+```
+set "IPS=10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54"
+```
+
+or `install.sh --ips 10.16.130.50,…,10.16.130.54` on Linux. A meter the
+exporter does not poll stays *No data* in every layout.
+
+**Data source.** The JSON selects the data source with uid `ab-prometheus`
+(the provisioned one). If your Prometheus data source has another uid, pick it
+in the dashboard's *Data source* drop‑down and save the dashboard.
+
+### Checklist — is Prometheus set up correctly?
+
+Run in Prometheus (*Query* page) or Grafana *Explore*:
+
+| Query / page | Expected |
+|---|---|
+| *Status → Targets* | job `ab_power_meter` → `exporter-host:9184` is **UP** |
+| `count by (job, instance, ip) (ab_meter_up)` | one line per real meter IP, `instance` = the exporter host:port, no `127.0.0.x` |
+| `ab_meter_up{job="ab_power_meter"}` | 1 for every meter that answers |
+| `time() - ab_meter_last_poll_timestamp_seconds` | below 3 × `--interval` |
+| `count by (ip) (ab_meter_value)` | a non‑zero count for every answering meter |
+
+### Dashboard shows `127.0.0.x` instead of the meter IPs
+
+The dashboard never invents addresses: `127.0.0.2` / `127.0.0.3` are the
+**emulated meters** of the test kit (`tests/ab_meter_emulator.py`,
+`windows/4_gui_with_emulator.bat`, `5_headless_with_emulator.bat`), and
+`127.0.0.1:9184` is the `instance` label of an exporter running on the same
+host as Prometheus. Seeing them means Prometheus holds data from an exporter
+(or pushes) that polled the emulator. Fix:
+
+1. Stop every exporter / scheduled single run started with emulator IPs or
+   `--url-template http://{ip}:8080/{page}`; run the exporter with the real IPs.
+2. Pushed groups stay in the Pushgateway until deleted: open
+   `http://pushgw:9091`, or delete a group with
+   `curl -X DELETE http://pushgw:9091/metrics/job/ab_power_meter/instance/<instance>` [10].
+3. Old series stay in the Prometheus TSDB until retention ends. Either wait,
+   restrict the repeat layout's *Meter* variable with the regex
+   `/^10\.16\.130\./`, or delete them — needs Prometheus started with
+   `--web.enable-admin-api` [9]:
+
+```
+# Linux shell; the selector goes URL-encoded in the POST body
+curl -X POST http://prometheus:9090/api/v1/admin/tsdb/delete_series \
+     --data-urlencode 'match[]={__name__=~"ab_meter_.*",ip=~"127.0.0.[0-9]+"}'
+curl -X POST http://prometheus:9090/api/v1/admin/tsdb/clean_tombstones
+```
+
+Rebuilding the dashboard JSON does **not** remove 127.0.0.x data; the
+per‑ip JSON only hides it from the meter rows (the *Overview* row is filtered
+by job only and still lists every `ip` of that job).
 
 ## 4. Run it
 
@@ -220,6 +321,10 @@ checked with `systemctl status`, `journalctl -u ab-exporter*` and
 | Symptom | Fix |
 |---|---|
 | Panels say *No data*, Overview works | wrong *Job* selected, or the dashboard was built for other IPs — rebuild or use the repeat JSON |
+| A meter has no row after a rebuild | it did not answer during the builder's one poll (`WARNING: no answer from …`) — rebuild when it answers, or `--layout repeat` |
+| Row exists, every panel *No data* | the exporter does not poll that IP — add it to the exporter's `--ips` / `IPS=` |
+| Meter IPs shown as `127.0.0.x` | emulator data in Prometheus / the Pushgateway — see *Dashboard shows 127.0.0.x* above |
+| *Datasource ab-prometheus was not found* | pick your Prometheus in the *Data source* drop‑down and save |
 | Repeated rows empty (custom dashboards) | match a multi-value variable with `ip=~"$ip"`: Grafana regex-escapes it for Prometheus |
 | Pushed values never change | the single runs stopped; *Meter answering* shows STALE; check the timer / task |
 | Duplicate traces | pulled and pushed data under the same job — give one of them another `--push-job` |
@@ -241,3 +346,12 @@ checked with `systemctl status`, `journalctl -u ab-exporter*` and
 | [6] | Grafana Labs, "Dashboard HTTP API," *Grafana documentation*. [Online]. Available: https://grafana.com/docs/grafana/latest/developers/http_api/dashboard/ |
 | [7] | Grafana Labs, "Variables," *Grafana documentation*. [Online]. Available: https://grafana.com/docs/grafana/latest/dashboards/variables/ |
 | [8] | Grafana Labs, "JSON model," *Grafana documentation*. [Online]. Available: https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/ |
+| [9] | Prometheus Authors, "HTTP API — TSDB Admin APIs (Delete Series, Clean Tombstones)," *Prometheus documentation*. [Online]. Available: https://prometheus.io/docs/prometheus/latest/querying/api/#tsdb-admin-apis |
+| [10] | Prometheus Authors, "Prometheus Pushgateway — DELETE method," *GitHub README*. [Online]. Available: https://github.com/prometheus/pushgateway/blob/master/README.md |
+
+## Revision history
+
+| Version | Date | Change |
+|---|---|---|
+| 0.0.1 – 0.0.2 | 2026‑10‑27 | Release 1.6.4 / 1.7.0 set‑up guide (see the change log in `README.md`) |
+| 0.0.3 | 2026‑11‑28 | Dashboard JSON is now the per‑ip build (repo `e622f0f`); site meter table; builder skips non‑answering meters; exporter `--ips` must list every meter; Prometheus checklist; 127.0.0.x clean‑up; refs [9], [10] |
