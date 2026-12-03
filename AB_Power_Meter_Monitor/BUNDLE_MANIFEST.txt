@@ -1,0 +1,16 @@
+AB Power Meter work - local bundle 2026-12-03
+=============================================
+Folder name kept as on GitHub (GBO_Maser_Control/AB_Power_Meter_Monitor_1.7.0)
+so the archive extracts straight over the repo folder.
+
+Base     : GitHub Braveheart53/GBO_Maser_Control, commit 09b6c3c (2026-12-03),
+           folder AB_Power_Meter_Monitor_1.7.0 (downloaded read-only).
+Overlays : (built locally by Claude; nothing was pushed to GitHub)
+  * Monitor 1.7.1 - IP_LIST, install.sh, monitoring/windows/*.bat and the
+    systemd example list all five site meters 10.16.130.50 ... .54.
+    Diff: patch/0008-AB-monitor-1.7.1-five-site-meters.diff
+    Grafana JSON / prometheus.yml unchanged (they hold no meter IPs).
+  * AB_Admin_Module 0.0.2 - Phase 0 read-only diagnostics (inventory,
+    offsets, websnap, bench), Python 3.7 environment, vszh5_writer 0.0.32,
+    plans v0.0.1-v0.0.3 and handoffs in AB_Admin_Module/docs/plans.
+SHA256SUMS.txt regenerated for every file in this folder.

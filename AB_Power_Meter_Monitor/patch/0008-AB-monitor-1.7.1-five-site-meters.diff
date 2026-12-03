@@ -1,0 +1,118 @@
+diff --git a/AB_Power_Meter_Monitor_1.7.0/ab_power_meter_monitor.py b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/ab_power_meter_monitor.py
+index 3b8c7e5..c09739f 100644
+--- a/AB_Power_Meter_Monitor_1.7.0/ab_power_meter_monitor.py
++++ b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/ab_power_meter_monitor.py
+@@ -10,13 +10,13 @@
+ ===============================================================================
+  Title          : AB Power Meter Monitor (NRAO / GBO site infrastructure)
+  Filename       : ab_power_meter_monitor.py
+- Version        : 1.7.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
++ Version        : 1.7.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+  Author         : William W. Wallace
+  Company        : NRAO/GBO
+  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
+  Phone          : +1 (304) 456-2216
+  Created        : 2026-05 (first internal release; see git history)
+- Modified       : 2026-10-27
++ Modified       : 2026-12-03
+  Language       : Python 3.12 (primary, tested); 3.8 - 3.11 supported.
+                   The source stays at the Python 3.7 language level, so a
+                   3.7.11 host still runs it with requirements-py37.txt pins.
+@@ -353,6 +353,13 @@ REVISION HISTORY
+ 1.5.2  2026-08-13  ENABLE_RAM_FLUSH master switch (headless + GUI).
+ 1.5.1  2026-07-22  ENABLE_SIGNAL_HANDLERS; embedding hosts are not torn down.
+ 1.5.0  2026-06-09  Production release (see git history for 1.0 - 1.4).
++1.7.1  2026-12-03  IP_LIST holds all five site meters 10.16.130.50 ... .54
++                   (.51 GBT and .54 Main Site Feeder connected; .50, .52,
++                   .53 follow). Same list in install.sh, the Windows
++                   exporter .bat files and the systemd example. No code
++                   change: an unreachable meter already costs one page
++                   (SKIP_PAGES_WHEN_UNREACHABLE, 1.6.3). The Grafana JSON
++                   and prometheus.yml carry no meter IPs and are unchanged.
+ ===============================================================================
+ """
+ 
+@@ -420,7 +427,7 @@ try:
+ except ImportError:                     # pragma: no cover - GUI previews skipped
+     matplotlib = None
+ 
+-__version__ = "1.7.0"                   # Semantic Versioning 2.0.0
++__version__ = "1.7.1"                   # Semantic Versioning 2.0.0
+ __author__ = "William W. Wallace"
+ __email__ = "wwallace@nrao.edu"
+ __license__ = "GPL-3.0-or-later"
+@@ -549,8 +556,11 @@ GUI_KEEP_SAMPLES_AFTER_FLUSH = 120  # GUI default for RAM_FLUSH_KEEP_SAMPLES (pr
+ # %% Devices --------------------------------------------------------------------------
+ # Explicit list of meters. Duplicates are removed automatically (a duplicate
+ # used to poll one meter from two threads at once and store its rows twice).
+-IP_LIST: List[str] = [
+-    "10.16.130.51",
++IP_LIST: List[str] = [               # 1.7.1: all five site meters (.51/.54 connected 2026-12;
++    "10.16.130.50",                   # the others are skipped quickly while unreachable -
++    "10.16.130.51",                   # SKIP_PAGES_WHEN_UNREACHABLE, about 18 s worst case per
++    "10.16.130.52",                   # dead meter, inside the 30 s period; Grafana lists every
++    "10.16.130.53",                   # meter that answers, no dashboard change needed)
+     "10.16.130.54",
+ ]
+ # URL of one table page. {ip} and {page} are substituted. Change only for a
+diff --git a/AB_Power_Meter_Monitor_1.7.0/install.sh b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/install.sh
+index e4b48f4..d74e3e5 100644
+--- a/AB_Power_Meter_Monitor_1.7.0/install.sh
++++ b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/install.sh
+@@ -36,7 +36,7 @@
+ #                        requirements.txt on 3.8 - 3.11)
+ #   --prefix DIR        install root (default: /opt/abmeter system,
+ #                                     ~/.local/share/abmeter user)
+-#   --ips a,b,c         exporter device IPs (default: 10.16.130.50,10.16.130.54)
++#   --ips a,b,c         exporter device IPs (default: 10.16.130.50 ... .54, five meters)
+ #   --port N            exporter port           (default: 9184)
+ #   --interval N        exporter poll interval  (default: 30)
+ #   --max-history N     exporter history depth  (default: 3)
+@@ -73,7 +73,7 @@ USE_MAMBA=0
+ PY37=0
+ PYTHON_OVERRIDE=""
+ PREFIX=""
+-IPS="10.16.130.50,10.16.130.54"
++IPS="10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54"
+ PORT="9184"
+ INTERVAL="30"
+ MAXHIST="3"
+diff --git a/AB_Power_Meter_Monitor_1.7.0/monitoring/systemd/ab-exporter-once.service b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/monitoring/systemd/ab-exporter-once.service
+index cdc1b65..83fc13c 100644
+--- a/AB_Power_Meter_Monitor_1.7.0/monitoring/systemd/ab-exporter-once.service
++++ b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/monitoring/systemd/ab-exporter-once.service
+@@ -5,7 +5,7 @@
+ #  to install by hand, replace them yourself:
+ #    __PYTHON__        interpreter, e.g. /opt/abmeter/env/bin/python (Python 3.7 env)
+ #    __INSTALL_DIR__   e.g. /opt/abmeter
+-#    __IPS__           e.g. 10.16.130.50,10.16.130.54
++#    __IPS__           e.g. 10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54
+ #    __PUSH_GATEWAY__  e.g. http://localhost:9091
+ #    __USER_LINE__     User=abmeter   (empty for a per-user unit)
+ #  Started by ab-exporter-once.timer (single-run mode). Writes no files.
+diff --git a/AB_Power_Meter_Monitor_1.7.0/monitoring/windows/ab_exporter_continuous.bat b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/monitoring/windows/ab_exporter_continuous.bat
+index 716544a..e3fe801 100644
+--- a/AB_Power_Meter_Monitor_1.7.0/monitoring/windows/ab_exporter_continuous.bat
++++ b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/monitoring/windows/ab_exporter_continuous.bat
+@@ -9,7 +9,7 @@ rem ============================================================================
+ setlocal EnableExtensions
+ set "PY=C:\ABMeter\env\python.exe"
+ set "APP=C:\ABMeter"
+-set "IPS=10.16.130.50,10.16.130.54"
++set "IPS=10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54"
+ title AB meter Prometheus exporter (Ctrl+C to stop)
+ "%PY%" "%APP%\ab_prometheus_exporter.py" --ips %IPS% --interval 30 --port 9184
+ echo  Exporter exited with code %ERRORLEVEL%.
+diff --git a/AB_Power_Meter_Monitor_1.7.0/monitoring/windows/ab_exporter_once.bat b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/monitoring/windows/ab_exporter_once.bat
+index 3b5809b..2043ca2 100644
+--- a/AB_Power_Meter_Monitor_1.7.0/monitoring/windows/ab_exporter_once.bat
++++ b/tmp/claude-0/-home-claude/a8e27993-e037-5659-8d1c-a7ea88283c56/scratchpad/bundle/AB_Power_Meter_Monitor_1.7.0/monitoring/windows/ab_exporter_once.bat
+@@ -10,7 +10,7 @@ rem ============================================================================
+ setlocal EnableExtensions
+ set "PY=C:\ABMeter\env\python.exe"
+ set "APP=C:\ABMeter"
+-set "IPS=10.16.130.50,10.16.130.54"
++set "IPS=10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54"
+ set "GATEWAY=http://localhost:9091"
+ "%PY%" "%APP%\ab_prometheus_exporter.py" --once --ips %IPS% --push-gateway %GATEWAY%
+ exit /b %ERRORLEVEL%

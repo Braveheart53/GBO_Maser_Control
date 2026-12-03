@@ -1,0 +1,21 @@
+# =============================================================================
+#  requirements-admin.txt - pip alternative to environment-admin*.yml
+#  AB Power Meter Admin 0.0.2   (2026-12-03, W. W. Wallace, NRAO/GBO)
+#  Core package + CLI: standard library only (nothing to install).
+# =============================================================================
+# GUI (ab_admin_gui.py)
+PySide6==6.4.0 ; python_version < "3.8"
+PySide6==6.6.3.1 ; python_version >= "3.8" and python_version < "3.9"
+PySide6>=6.6 ; python_version >= "3.9"
+Qt.py>=2.0
+# "compare" command / web cross-check (imports the unchanged monitor)
+requests
+beautifulsoup4
+lxml
+# diagnostics output, live plots and vszh5 (0.0.2+)
+numpy
+h5py
+pyqtgraph==0.12.4 ; python_version < "3.8"
+pyqtgraph ; python_version >= "3.8"
+backports.zoneinfo ; python_version < "3.9"
+tzdata

@@ -1,0 +1,32 @@
+# =============================================================================
+#  environment-admin-py37.yml - mamba / conda-forge environment, Python 3.7
+#  AB Power Meter Admin 0.0.2   (2026-12-03, W. W. Wallace, NRAO/GBO)
+#
+#  For the RHEL monitor host (Python 3.7.x).  Everything in this module -
+#  CLI, GUI, diagnostics and (later) the waveform recorder - must run here.
+#
+#  mamba env create -f environment-admin-py37.yml
+#  mamba activate ab_admin_py37
+#
+#  Verified 2026-12-03 (cloud, Linux x86_64): Python 3.7.12, PySide6 6.4.0,
+#  Qt.py 2.0.3, pyqtgraph 0.12.4, numpy 1.21.6, h5py 3.7.0 - all 37 admin
+#  tests pass including the offscreen GUI test, and vszh5_writer 0.0.32
+#  writes a document.  PySide6 6.4.0 is the newest conda-forge build for
+#  3.7; if it is unavailable on the host use pyside2=5.15 (Qt.py picks it).
+#  pyqtgraph 0.12.4 is the last release that supports Python 3.7.
+# =============================================================================
+name: ab_admin_py37
+channels:
+  - conda-forge
+dependencies:
+  - python=3.7
+  - pyside6=6.4.0          # or: pyside2=5.15
+  - qt.py>=2.0
+  - pyqtgraph=0.12.4       # live waveform display (Phase 3)
+  - numpy=1.21
+  - h5py=3.7               # vszh5_writer (.vszh5 output)
+  - backports.zoneinfo     # vszh5_writer local-time helpers on < 3.9
+  - tzdata
+  - requests               # web timing (bench) and the monitor's parser
+  - beautifulsoup4
+  - lxml
