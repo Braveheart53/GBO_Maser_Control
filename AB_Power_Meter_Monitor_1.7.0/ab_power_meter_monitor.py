@@ -550,7 +550,7 @@ GUI_KEEP_SAMPLES_AFTER_FLUSH = 120  # GUI default for RAM_FLUSH_KEEP_SAMPLES (pr
 # Explicit list of meters. Duplicates are removed automatically (a duplicate
 # used to poll one meter from two threads at once and store its rows twice).
 IP_LIST: List[str] = [
-    "10.16.130.50",
+    "10.16.130.51",
     "10.16.130.54",
 ]
 # URL of one table page. {ip} and {page} are substituted. Change only for a
