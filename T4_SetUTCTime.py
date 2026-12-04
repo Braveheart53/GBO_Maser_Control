@@ -21,6 +21,13 @@ Date: 2026-12-04
     crashing, and reads the newest monitoring record time stamp over
     FTP for comparison with the PC UTC time.
 
+# %%%% 0.0.3: Read-back wait 65 s (module records every 60 s, per its
+    web page "MONITORING RECORD ON 60 sec"). Date: 2026-12-04
+
+# %%%% 0.0.4: Sends HTML=1; after SETTIME so the module web page resumes
+    updating and shows the new time [1, Table 1 cmd 1, Sec. 1.1.3].
+    Date: 2026-12-04
+
 # %%%%% Notes
     - Accuracy depends on the PC clock. Before running, check it is
       synchronised, e.g. Windows:  w32tm /query /status
@@ -73,8 +80,8 @@ def read_back_clock():
     Records are written periodically, so allow for the record interval:
     wait for a record logged after the SETTIME command before judging.
     """
-    print("Waiting 20 s for a new monitoring record...")
-    time.sleep(20.0)
+    print("Waiting 65 s for a new monitoring record (records every 60 s)...")
+    time.sleep(65.0)
     try:
         file_name, stamp = t4.read_module_clock()
     except Exception as err:                 # read-back is advisory only
@@ -115,6 +122,7 @@ def main():
     set_time = wait_for_next_utc_second()
     time_cmd = f"SETTIME={set_time:%H:%M:%S};\r\n"
     t4.send_set_command(time_cmd)
+    t4.send_set_command("HTML=1;\r\n")    # resume web-page updates
     read_back_clock()
     return 0
 

@@ -40,6 +40,16 @@ Date: 2026-11-05
       is imported; the host name is resolved once per exchange.
     - Windows UDP connection-reset reports disabled (SIO_UDP_CONNRESET).
 
+# %%%% 0.0.5: Resume HTML page updates after the reboot
+Date: 2026-12-04
+    - After a successful post-check, sends HTML=1; so the module web
+      page resumes updating [1, Table 1 cmd 1, Sec. 1.1.3]. Field
+      observation 2026-12-04: the page froze at an old time stamp until
+      HTML=1 was sent by hand.
+    - HTML=1 is a display setting, not a read-only query, so it is sent
+      by resume_html_page(), not through send_read_only().
+    - New exit code 4: reboot and checks OK but HTML=1 not confirmed.
+
 # %%%%% Function Descriptions
     command_key: the part of a command that the maser echoes in its answer
     open_socket: UDP socket bound to LOCAL_ADDRESS:LOCAL_PORT
@@ -47,6 +57,7 @@ Date: 2026-11-05
     send_read_only: send only allowlisted read-only queries
     confirm_reboot: ask the operator to type REBOOT
     send_reboot: send REBOOT once and describe the outcome
+    resume_html_page: send HTML=1 and return the answer
     run_checks: run the read-only checks and print the answers
     main: pre-check, confirm, reboot, wait, post-check, compare
 
@@ -61,6 +72,7 @@ Date: 2026-11-05
     READ_ONLY_QUERIES: the only commands send_read_only will send
     PRE_CHECKS: read-only checks run before and after the reboot
     REBOOT_COMMAND: the reboot command [1, Table 1, cmd 9]
+    HTML_COMMAND: resume web-page updates [1, Table 1, cmd 1]
 
 # %%%%% More Info
     Run where no other program holds local UDP port 14000: close the
@@ -100,6 +112,9 @@ PRE_CHECKS = READ_ONLY_QUERIES
 
 # Reboot of the M&C software; the manual lists no answer [1, Table 1, cmd 9].
 REBOOT_COMMAND = "REBOOT;\r\n"
+
+# Resume web-page updates (refresh every 2 s) [1, Table 1, cmd 1].
+HTML_COMMAND = "HTML=1;\r\n"
 
 
 # %% Errors
@@ -230,6 +245,19 @@ def send_reboot():
     return f"answer: {reply}"
 
 
+def resume_html_page():
+    """Send HTML=1 so the module web page resumes updating.
+
+    Returns the maser's answer ("$HTML=1;").
+
+    Raises:
+        socket.timeout: no answer in time.
+        MaserReplyError: the maser answered "!HTML".
+        OSError: bind or send failed.
+    """
+    return exchange(HTML_COMMAND)
+
+
 # %% Checks
 def run_checks(label):
     """Send each read-only check, print the answer, return {query: answer}."""
@@ -249,6 +277,7 @@ def main():
         1  pre-check failed (REBOOT not sent)
         2  post-check failed (the M&C software may still be restarting)
         3  REBOOT rejected, or the send failed
+        4  reboot and checks OK, but HTML=1 was not confirmed
     """
     print(f"Maser LAN module {SERVER_ADDRESS}:{SERVER_PORT}, "
           f"local port {LOCAL_PORT or 'ephemeral'}")
@@ -291,8 +320,16 @@ def main():
     for query in PRE_CHECKS:
         state = "unchanged" if before[query] == after[query] else "CHANGED"
         print(f"{query.strip():<16} {state}")
-    print("Also check that the web page updates, that recording is still on "
-          "(new records in Monitoring), and that 1PPS is present.")
+
+    # Step 5: resume the web page updates [1, Sec. 1.1.3].
+    try:
+        print(f"{HTML_COMMAND.strip():<16} -> {resume_html_page()}")
+    except (OSError, MaserReplyError) as err:
+        print(f"HTML=1 not confirmed: {err}. Send it by hand if the web page "
+              f"time stamp does not advance.")
+        return 4
+    print("Also check that the web page time advances, that recording is "
+          "still on (new records in Monitoring), and that 1PPS is present.")
     return 0
 
 
