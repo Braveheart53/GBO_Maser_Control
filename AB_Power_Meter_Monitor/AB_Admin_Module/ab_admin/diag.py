@@ -11,7 +11,7 @@ element-offset test, web snapshot and web-vs-CSP speed benchmark.
 ===============================================================================
  Title          : AB Power Meter Admin - read-only diagnostics (Phase 0)
  Filename       : ab_admin/diag.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.1.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -70,6 +70,14 @@ REFERENCES
 REVISION HISTORY
 ----------------
 0.0.2  2026-12-03  New module (Phase 0 of plan v0.0.2).
+0.0.3  2026-12-03  Real-meter feedback: MAC from the index page "/" (table pages
+                   carry no header); ratios from the web page-0 floats (N11
+                   truncates 2399.999756 -> 2399); clock skew as d/h/min;
+                   offsets maps each single read to the whole-table element
+                   (votes: honoured / ignored / base +-1); reply sizes up
+                   to 252 B (the PCCC size byte allows <= 255).
+0.1.0  2026-12-04  wiring_check(): per-phase quadrant (1403-IN001A Fig. 4.3),
+                   rebuilt I+/I-, one-CT-reversed test; part of inventory.
 ===============================================================================
 """
 
@@ -88,13 +96,13 @@ import re
 import statistics
 import time
 import urllib.request
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import pccc, safety
 from .client import MeterAdminClient
 from .schema_pm2 import get_table
 
-__version__ = "0.0.2"
+__version__ = "0.1.0"
 
 # %% ===========================================================================
 #    CONSTANTS
@@ -117,6 +125,11 @@ WEB_HEADER_LABELS = {"Ethernet Address": "ethernet_address", "Gateway IP address
 N11_KEYS = ["voltage_mode", "pt_primary", "pt_secondary", "ct_primary", "ct_secondary", "oscillograph_type",
             "oscillograph_overwrite_timeout", "ch_a_12_cycle_oscillogram", "ch_b_12_cycle_oscillogram",
             "oscillograph_buffer_type", "pretrigger_cycles_12_cycle_oscillogram"]
+#: 0.0.3: page-0 rows that hold the scale factors as floats.  The N11 integer
+#: table truncates them (PT primary 2399.999756 on the web reads 2399 in N11),
+#: so the ratios prefer the web values when the page answers.
+WEB_CFG_NAMES = {"Voltage Scale-PT Primary": "pt_primary", "Voltage Scale-PT Secondary": "pt_secondary",
+                 "Current Scale-CT Primary": "ct_primary", "Current Scale-CT Secondary": "ct_secondary"}
 N30_KEYS = ["master_module_frn", "smart_communication_card_frn", "device_id", "options_bit_field",
             "general_purpose_status_bits", "summary_status"]
 
@@ -174,6 +187,29 @@ def parse_web_header(page: str) -> Dict[str, str]:
     return out
 
 
+def fetch_web_header(ip: str, url_template: str = "http://{ip}/{page}", timeout: float = 8.0
+                     ) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """Header block (MAC ...) from the index page; follows FRAME / IFRAME sources.
+
+    Returns (header, {url: html}) - the pages read, for websnap to save.
+    """
+    root = url_template.format(ip=ip, page="")
+    pages: Dict[str, str] = {root: http_get(root, timeout=timeout)}
+    head = parse_web_header(pages[root])
+    if not head.get("mac"):
+        base = root if root.endswith("/") else root + "/"
+        for src in re.findall(r'(?is)<i?frame[^>]*\bsrc\s*=\s*["\']?([^"\'\s>]+)', pages[root])[:6]:
+            url = src if src.lower().startswith("http") else base + src.lstrip("/")
+            try:
+                pages[url] = http_get(url, timeout=timeout)
+            except Exception:                                  # noqa: BLE001 - try the next frame
+                continue
+            head = parse_web_header(pages[url])
+            if head.get("mac"):
+                break
+    return head, pages
+
+
 def parse_web_rows(page: str) -> List[Dict[str, str]]:
     """'# | Parameter Name | Value' rows of a table page (simple, no bs4)."""
     rows = []
@@ -212,14 +248,24 @@ def inventory_one(ip: str, factory: Callable[[str], MeterAdminClient], url_templ
                   timeout: float = 8.0) -> Dict[str, Any]:
     """Everything a later script needs to know about one meter (read only)."""
     row: Dict[str, Any] = {"ip": ip, "checked_local": now_local_iso(), "status": "ok", "errors": []}
-    # --- web header (MAC) -------------------------------------------------------------------
+    # --- web index page (MAC) and page 0 (exact PT/CT floats) ----------------------------
+    # 0.0.3: the "Ethernet Address" block is on the INDEX page ("/") only; the
+    # table pages 0 ... 10 carry no header (seen on the real 1403-NENET cards).
     try:
-        page0 = http_get(url_template.format(ip=ip, page=0), timeout=timeout)
-        row["web"] = parse_web_header(page0)
+        row["web"], _pages = fetch_web_header(ip, url_template, timeout)
         row["mac"] = row["web"].get("mac", "")
-        row["mac_source"] = "web header" if row["mac"] else ""
+        row["mac_source"] = "web index page" if row["mac"] else ""
     except Exception as exc:                                  # noqa: BLE001 - report, keep going
-        row["errors"].append("web: {0}".format(exc))
+        row["errors"].append("web index: {0}".format(exc))
+    web_cfg: Dict[str, float] = {}
+    try:
+        for r in parse_web_rows(http_get(url_template.format(ip=ip, page=0), timeout=timeout)):
+            key = WEB_CFG_NAMES.get(r["name"])
+            if key:
+                web_cfg[key] = float(r["value"])
+        row["web_cfg"] = web_cfg
+    except Exception as exc:                                  # noqa: BLE001
+        row["errors"].append("web page 0: {0}".format(exc))
     # --- data tables over CSP --------------------------------------------------------------
     try:
         with factory(ip) as meter:
@@ -229,6 +275,14 @@ def inventory_one(ip: str, factory: Callable[[str], MeterAdminClient], url_templ
             row["n11"] = {k: n11.values[k].value for k in N11_KEYS if k in n11.values}
             row["n11_text"] = {k: n11.values[k].text for k in N11_KEYS if k in n11.values}
             row["n30"] = {k: n30.values[k].value for k in N30_KEYS if k in n30.values}
+            try:                                                  # 0.1.0: wiring plausibility
+                f15 = meter.read_table("F15")
+                w = wiring_check({k: v.value for k, v in f14.values.items()},
+                                 {k: v.value for k, v in f15.values.items()})
+                row["wiring"] = w
+                row["wiring_text"] = w["verdict"]
+            except Exception as exc:                              # noqa: BLE001
+                row["wiring_text"] = "not checked: {0}".format(exc)
             stamp = f14.values["time_stamp"].value
             row["meter_clock"] = stamp.get("iso") if isinstance(stamp, dict) else str(stamp)
             try:
@@ -247,13 +301,21 @@ def inventory_one(ip: str, factory: Callable[[str], MeterAdminClient], url_templ
         row["status"] = "not connected"
     elif row["errors"]:
         row["status"] = "partial"
-    try:
-        p, s = float(row["n11"]["pt_primary"]), float(row["n11"]["pt_secondary"])
-        c, cs = float(row["n11"]["ct_primary"]), float(row["n11"]["ct_secondary"])
-        row["pt_ratio"] = round(p / s, 4)
-        row["ct_ratio"] = round(c / cs, 4)
-    except Exception:                                         # noqa: BLE001
-        pass
+    for src in (row.get("web_cfg", {}), row.get("n11", {})):    # web floats first, then N11
+        try:
+            p, sec = float(src["pt_primary"]), float(src["pt_secondary"])
+            c, csec = float(src["ct_primary"]), float(src["ct_secondary"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        row["pt_ratio"], row["ct_ratio"] = p / sec, c / csec  # full values (display rounds)
+        row["ratio_source"] = "web page 0" if src is row.get("web_cfg") else "N11"
+        break
+    skew = row.get("clock_skew_s")
+    if isinstance(skew, (int, float)):
+        sign = "-" if skew < 0 else "+"
+        mins = abs(skew) / 60.0
+        row["clock_skew_text"] = "{0}{1:.0f} d {2:.0f} h {3:.0f} min".format(
+            sign, mins // 1440, (mins % 1440) // 60, mins % 60)
     return row
 
 
@@ -297,6 +359,105 @@ def inventory(ips: Sequence[str], factory: Callable[[str], MeterAdminClient], re
 
 
 # %% ===========================================================================
+#    WIRING CHECK (0.1.0) - CT/PT polarity and phasing from F14 + F15
+# =============================================================================
+#: Thresholds of the wiring check (see AB_GBT_051_CT_Wiring_Install_Troubleshoot).
+WIRING_CURRENT_UNBALANCE_PCT = 50.0      # current unbalance above this ...
+WIRING_VOLTAGE_UNBALANCE_PCT = 2.0       # ... while the voltages are balanced -> suspicious
+WIRING_INVERSION_GAIN = 0.25             # inverting one CT must cut I-/I+ to below 25 % of before
+
+
+def _quadrant(p: float, q: float) -> str:
+    """Fig. 4.3 of 1403-IN001A: I (+P,+Q) lag, II (-P,+Q), III (-P,-Q), IV (+P,-Q)."""
+    if p >= 0:
+        return "I" if q >= 0 else "IV"
+    return "II" if q >= 0 else "III"
+
+
+def _sequence(mags: Sequence[float], phis_deg: Sequence[float], flip: int = -1) -> Tuple[float, float]:
+    """I+ and I- of three currents rebuilt as I_k = |I_k| < (theta_Vk - phi_k), theta_V = 0, -120, +120.
+
+    ``flip`` = 0, 1 or 2 inverts that phase (the "one CT reversed" test).
+    """
+    import cmath
+    import math
+    a = cmath.exp(2j * math.pi / 3)
+    theta = (0.0, -120.0, 120.0)
+    ph = []
+    for k in range(3):
+        z = cmath.rect(float(mags[k]), math.radians(theta[k] - float(phis_deg[k])))
+        ph.append(-z if k == flip else z)
+    pos = abs(ph[0] + a * ph[1] + a * a * ph[2]) / 3.0
+    neg = abs(ph[0] + a * a * ph[1] + a * ph[2]) / 3.0
+    return pos, neg
+
+
+def wiring_check(f14: Dict[str, Any], f15: Dict[str, Any]) -> Dict[str, Any]:
+    """Read-only plausibility check of the CT / PT wiring.
+
+    ``f14`` / ``f15`` map field keys to numbers (TableReading.values -> .value).
+    Follows 1403-IN001A Fig. 4.3 / Table 4.5 (signed P and Q per phase) and
+    Fig. 2.5 (polarity).  A negative PF alone is NOT a fault (lagging).
+    """
+    import math
+    out: Dict[str, Any] = {"phases": [], "flags": [], "verdict": "ok"}
+    mags, phis, quads = [], [], []
+    for k in (1, 2, 3):
+        p = float(f15["l{0}_real_power".format(k)])
+        q = float(f15["l{0}_reactive_power".format(k)])
+        s_va = math.hypot(p, q)
+        phi = math.degrees(math.atan2(q, p))
+        quad = _quadrant(p, q)
+        mags.append(float(f14["l{0}_current".format(k)]))
+        phis.append(phi)
+        quads.append(quad)
+        out["phases"].append({"phase": "L{0}".format(k), "P_W": p, "Q_var": q, "phi_deg": phi, "quadrant": quad,
+                              "abs_pf": abs(p) / s_va if s_va else None,
+                              "lead_lag": "lag" if p * q > 0 else ("lead" if p * q < 0 else "-"),
+                              "I_A": mags[-1]})
+    i_unb = float(f14.get("percent_current_unbalance", 0.0))
+    v_unb = float(f14.get("percent_voltage_unbalance", 0.0))
+    out.update(current_unbalance_pct=i_unb, voltage_unbalance_pct=v_unb,
+               phase_rotation={0: "none", 1: "ABC", 2: "ACB"}.get(int(f14.get("phase_rotation", 0)), "?"))
+    if max(mags) < 0.5:                                          # no load: nothing to judge
+        out["verdict"] = "no load (all currents < 0.5 A) - cannot judge"
+        return out
+    pos, neg = _sequence(mags, phis)
+    out["rebuilt_I_pos_A"], out["rebuilt_I_neg_A"] = pos, neg
+    exporting = [ph["phase"] for ph in out["phases"] if ph["P_W"] < 0]
+    if exporting and len(exporting) < 3:
+        out["flags"].append("phase(s) {0} show reverse power while the others import".format(", ".join(exporting)))
+    if exporting and len(exporting) == 3:
+        out["flags"].append("all three phases export (-kW): reverse power flow, or all CTs reversed")
+    if i_unb > WIRING_CURRENT_UNBALANCE_PCT and v_unb < WIRING_VOLTAGE_UNBALANCE_PCT:
+        out["flags"].append("current unbalance {0:.0f} % with balanced voltages ({1:.2f} %)".format(i_unb, v_unb))
+    tests = {}
+    for k in range(3):
+        p2, n2 = _sequence(mags, phis, flip=k)
+        tests["L{0}".format(k + 1)] = n2 / p2 if p2 else float("inf")
+    out["inversion_test_neg_over_pos"] = tests
+    base = neg / pos if pos else float("inf")
+    best = min(tests, key=lambda kk: tests[kk])
+    if out["flags"] and tests[best] < WIRING_INVERSION_GAIN * base and tests[best] < 0.2:
+        out["suspect"] = "{0} CT reversed (polarity / X1-X2 swapped)".format(best)
+        out["flags"].append("inverting {0} makes the currents balanced (I-/I+ {1:.0%} -> {2:.0%})".format(
+            best, base, tests[best]))
+    if out["flags"]:
+        out["verdict"] = "CHECK WIRING: " + (out.get("suspect") or "; ".join(out["flags"]))
+    return out
+
+
+def wiring_one(ip: str, factory: Callable[[str], MeterAdminClient]) -> Dict[str, Any]:
+    """Read F14 + F15 (read only) and run wiring_check()."""
+    with factory(ip) as meter:
+        f14 = {k: v.value for k, v in meter.read_table("F14").values.items()}
+        f15 = {k: v.value for k, v in meter.read_table("F15").values.items()}
+    res = wiring_check(f14, f15)
+    res["ip"] = ip
+    return res
+
+
+# %% ===========================================================================
 #    ELEMENT-OFFSET TEST
 # =============================================================================
 def offset_test(meter: MeterAdminClient) -> Dict[str, Any]:
@@ -311,26 +472,40 @@ def offset_test(meter: MeterAdminClient) -> Dict[str, Any]:
         singles.append(meter.read_raw("F14", first=el, count=1)[0])
         times.append(time.perf_counter() - t1)
     out["single_read_stats_s"] = _stats(times)
-    # F14 elements 1..4 are the time stamp; 5+ hold live values that may change
-    # between reads, so compare the slow-moving anchors: 1 (year), 26 (freq),
-    # 27 (rotation) and count how many singles equal element 1.
-    same_as_first = sum(1 for v in singles if v == singles[0])
-    anchors = {str(el): (whole[el - 1], singles[el - 1]) for el in (1, 2, 26, 27)}
-    honoured = all(abs(float(w) - float(s)) <= max(0.05 * abs(float(w)), 0.5) for w, s in anchors.values())
-    out["anchors_whole_vs_single"] = anchors
-    out["singles_equal_to_element_1"] = same_as_first
-    if same_as_first >= 25:
-        out["offset_honoured"] = False
-        out["verdict"] = ("Offset IGNORED: every read starts at element 1. Use whole-table reads only "
-                          "(max_bytes 236); never chunk a table.")
-    elif honoured:
-        out["offset_honoured"] = True
-        out["verdict"] = "Offset honoured: chunked reads are safe."
-    else:
-        out["offset_honoured"] = None
-        out["verdict"] = "Inconclusive - see anchors."
+    # 0.0.3: map every single-element read back to the whole-table element(s)
+    # holding the same value.  Live values drift between reads, so only an
+    # exact or near-exact match (relative 1e-6) counts; static elements (date,
+    # rotation, slowly moving values) give unique matches.  The pattern of
+    # matches tells what the card does with the offset:
+    #   k -> k        honoured                 k -> 1    ignored
+    #   k -> k +/- 1  element base off by one  other     reported as found
+    def _same(a: float, b: float) -> bool:
+        return abs(float(a) - float(b)) <= max(1e-6 * max(abs(float(a)), abs(float(b))), 1e-9)
+
+    rows, votes = [], {"honoured": 0, "ignored": 0, "base_minus_1": 0, "base_plus_1": 0, "other": 0}
+    for k, single in enumerate(singles, start=1):
+        hits = [j for j, w in enumerate(whole, start=1) if _same(w, single)]
+        rows.append({"element": k, "whole": whole[k - 1], "single": single, "matches": hits})
+        if len(hits) != 1:
+            continue                                   # live value or repeated value: no vote
+        j = hits[0]
+        key = ("honoured" if j == k else "ignored" if j == 1 and k != 1 else
+               "base_minus_1" if j == k - 1 else "base_plus_1" if j == k + 1 else "other")
+        votes[key] += 1
+    out["element_map"] = rows
+    out["votes"] = votes
+    out["singles_equal_to_element_1"] = sum(1 for v in singles if _same(v, singles[0]))
+    best = max(votes, key=lambda kk: votes[kk])
+    decided = votes[best] >= 3 and votes[best] >= 2 * max(v for kk, v in votes.items() if kk != best)
+    text = {"honoured": "Offset honoured: a read at element k returns element k; chunked reads are safe.",
+            "ignored": "Offset IGNORED: every read starts at element 1. Use whole-table reads only.",
+            "base_minus_1": "Reads land ONE ELEMENT EARLY: use --element-base 0.",
+            "base_plus_1": "Reads land ONE ELEMENT LATE: element numbering differs; check the map.",
+            "other": "Offset mapped in an unexpected way; see element_map."}
+    out["offset_honoured"] = (True if best == "honoured" else False) if decided else None
+    out["verdict"] = text[best] if decided else "Inconclusive - see element_map and votes."
     sizes: Dict[str, str] = {}
-    for n_bytes in (120, 236, 240, 376):                                   # F40 is 94 floats = 376 B
+    for n_bytes in (120, 236, 240, 248, 252):                              # PCCC size byte <= 255; F40 = 376 B
         saved = meter.max_bytes
         try:
             meter.max_bytes = n_bytes
@@ -358,13 +533,19 @@ def websnap(ips: Sequence[str], out_dir: str, url_template: str = "http://{ip}/{
         folder = os.path.join(root, ip.replace(".", "_"))
         os.makedirs(folder, exist_ok=True)
         parsed: Dict[str, Any] = {"ip": ip, "saved_local": now_local_iso(), "pages": {}}
+        try:                                                               # 0.0.3: index page (MAC)
+            parsed["header"], pages = fetch_web_header(ip, url_template, timeout)
+            for n, text in enumerate(pages.values()):
+                name = "index.html" if n == 0 else "index_frame_{0}.html".format(n)
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+        except Exception as exc:                                           # noqa: BLE001
+            parsed["header"] = {"error": str(exc)}
         for page in WEB_PAGES:                                             # serial, like the monitor
             try:
                 text = http_get(url_template.format(ip=ip, page=page), timeout=timeout)
                 with open(os.path.join(folder, "page_{0:02d}.html".format(page)), "w", encoding="utf-8") as fh:
                     fh.write(text)
-                if page == 0:
-                    parsed["header"] = parse_web_header(text)
                 parsed["pages"][str(page)] = parse_web_rows(text)
             except Exception as exc:                                       # noqa: BLE001
                 parsed["pages"][str(page)] = {"error": str(exc)}

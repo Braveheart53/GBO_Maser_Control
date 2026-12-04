@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Admin - client
  Filename       : ab_admin/client.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.1.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -47,6 +47,7 @@ REVISION HISTORY
 ----------------
 0.0.1  2026-12-03  First internal draft.
 0.0.2  2026-12-03  Verified on Python 3.7.12 (header only; code unchanged).
+0.1.0  2026-12-04  DEFAULT_MAX_BYTES 236: every monitor table in one reply.
 ===============================================================================
 """
 
@@ -66,13 +67,13 @@ from . import codec, pccc, safety
 from .schema_pm2 import (SETPOINT_ACTIONS_CRITICAL, TABLES, Field, Table, get_table)
 from .transport_csp import CspError, CspTransport
 
-__version__ = "0.0.2"
+__version__ = "0.1.0"
 
 logger = logging.getLogger("ABAdmin.client")
 
-#: Default bytes per read reply: well below the 236-byte PCCC maximum, because
-#: the 1403-NENET is a 1990s co-processor whose buffer size is undocumented.
-DEFAULT_MAX_BYTES = 120
+#: Default bytes per read reply: 236, the PCCC maximum used by the SLC typed read;
+#: the real 1403-NENET accepted 240 B on 2026-12-03 (admin offsets test).
+DEFAULT_MAX_BYTES = 236   # 0.1.0: whole-table reads (the card may ignore element offsets)
 #: Seconds to wait after a block write before reading the N30 write status.
 WRITE_SETTLE_S = 0.5
 

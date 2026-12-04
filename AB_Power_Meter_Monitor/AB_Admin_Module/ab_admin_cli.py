@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Admin - command line
  Filename       : ab_admin_cli.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.3.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -53,6 +53,30 @@ WRITE COMMANDS (dry run unless --execute; need --tier, password, confirmation)
     cmd NAME [ARG]          run one N13 command (set_time, sync_demand, ...)
     log KIND                select and read a log (event, minmax, snapshot, power)
     restore BACKUP.json     write a backup back (only differing fields)
+    restore --session ID    (0.1.0) put N11 (or N12, tier 3) back to a session
+            --undo-last     snapshot; --undo-last = newest session that wrote
+
+MULTI-METER SESSIONS (0.1.0) - set / cmd with --ips A,B,... or --ips site
+    Read only first: snapshot (N11 N12 N16 N30 F14) of every meter, web page
+    vs. data table comparison, the plan.  Then ONE confirmation ("WRITE n
+    METERS"), the password once, the writes (set_time: parallel burst, each
+    meter its own "now", --clock local|utc), verification, session manifest.
+    snapshot [--ips]        snapshot only (read only)
+    sessions                list sessions
+    wiring [--ips]          CT / PT polarity and phasing check (read only)
+
+CLOCK SYNC (0.3.0) - the meters have no NTP client; this PC (on NTP) sets them
+    clocksync [--ips site] [--threshold 2] [--clock local|utc]       dry run (read only)
+    clocksync --tier 1 --execute                    type 'SYNC CLOCKS' to confirm
+    clocksync --tier 1 --execute --unattended      scheduled task / systemd timer
+    Only meters off by more than the threshold are written; before / after
+    skews go to <state dir>/clocksync.jsonl.  Templates: scheduling/.
+
+WAVEFORMS (0.2.0) - tier 1 N13 commands (trigger, channel select, release)
+    wave --ips A,B --channels V1,I1 --out w.vszh5            one capture now
+    wave --channels all --every 15m --count 8 --start 02:00  scheduled
+    Type 0 meters record Ch-A / Ch-B 12-cycle oscillograms (V1 / I1 here);
+    7 channels at up to 10.8 kHz need "set N11 oscillograph_type=1" (tier 2).
 
 SAFETY
     * Nothing is written without --execute; without it the plan is printed.
@@ -75,6 +99,18 @@ REVISION HISTORY
 0.0.1  2026-12-03  First internal draft.
 0.0.2  2026-12-03  Phase 0 (plan v0.0.2): read-only inventory / offsets / websnap /
                    bench; default --max-bytes 236 (whole-table reads); Python 3.7.
+0.0.3  2026-12-03  Real-meter feedback: inventory MAC from the index page, ratios
+                   from the web floats, clock skew in d/h/min; offsets prints
+                   the element map and votes.
+0.1.0  2026-12-04  Phase 1: multi-meter write sessions (snapshot, web compare
+                   first, one confirmation, password once, set_time burst with
+                   --clock local|utc), restore --session / --undo-last,
+                   snapshot, sessions, wiring (read only, also in inventory).
+0.2.0  2026-12-04  wave: oscillograph captures (manual or scheduled) of one or
+                   more meters into a .vszh5 session file.
+0.3.0  2026-12-04  clocksync: measure every meter's clock (read only), set only
+                   those off by more than --threshold, write on the 1/100 s grid
+                   at the right instant, verify; --unattended for schedulers.
 ===============================================================================
 """
 
@@ -88,6 +124,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse  # noqa: E402
+import datetime  # noqa: E402
 import json  # noqa: E402
 import logging  # noqa: E402
 import os  # noqa: E402
@@ -97,13 +134,13 @@ from typing import Any, Dict, List, Optional, Sequence  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ab_admin import __version__ as PKG_VERSION  # noqa: E402
-from ab_admin import commands, compare, diag, safety  # noqa: E402
+from ab_admin import batch, clocksync, commands, compare, diag, safety, waveform  # noqa: E402
 from ab_admin.client import MeterAdminClient, TableReading, read_meters  # noqa: E402
 from ab_admin.schema_pm2 import TABLES, TIER_NAMES, get_table  # noqa: E402
 from ab_admin.transport_csp import CspError, CspTransport, probe_ports  # noqa: E402
 from ab_admin.pccc import PcccError  # noqa: E402
 
-__version__ = "0.0.2"
+__version__ = "0.3.0"
 
 #: The five site meters (names as used in the Grafana dashboard).
 SITE_METERS: Dict[str, str] = {"10.16.130.50": "East Feeder and 40ft", "10.16.130.51": "GBT",
@@ -376,22 +413,294 @@ def cmd_commands(args: argparse.Namespace) -> int:
 # %% ===========================================================================
 #    WRITE COMMANDS (dry run unless --execute)
 # =============================================================================
+def _write_ips(args: argparse.Namespace) -> List[str]:
+    """Targets of a write: --ips (comma list or 'site'), else --ip."""
+    text = getattr(args, "ips", None) or args.ip
+    if not text:
+        raise SystemExit("--ip or --ips is required for a write")
+    if text.strip().lower() == "site":
+        return list(SITE_METERS)
+    return [ip.strip() for ip in text.split(",") if ip.strip()]
+
+
+def _run_session(args: argparse.Namespace, planner: Any, label: str, parallel: bool = False) -> int:
+    """0.1.0 write path for one or many meters: snapshot + web compare + plan (read only),
+    ONE confirmation, password once, execute, session manifest (undo with restore --undo-last)."""
+    ips = _write_ips(args)
+    skip = bool(getattr(args, "skip_web_compare", False))
+    if skip and not getattr(args, "reason", ""):
+        print("--skip-web-compare needs --reason \"...\" (it is written to the audit log).")
+        return 2
+    prepared = batch.prepare(ips, lambda ip: _client(args, ip), planner, label, web_compare=not skip)
+    tiers = []
+    for e in prepared["entries"]:
+        print("=" * 78)
+        print("{0} ({1})  snapshot: {2}".format(e["ip"], SITE_METERS.get(e["ip"], ""), e.get("snapshot", "-")))
+        if e.get("web_compare"):
+            print("  web compare: {0}".format(e["web_compare"]))
+        if e.get("blocked"):
+            print("  BLOCKED - not written: {0}".format(e["blocked"]))
+            continue
+        print(e["plan"].summary())
+        tiers.append(e["plan"].tier)
+    print("=" * 78)
+    print("Session {0}: snapshots saved (read only) in {1}".format(prepared["session"], batch.sessions_dir()))
+    if not tiers:
+        print("Nothing to write.")
+        return 1
+    if not args.execute:
+        print("DRY RUN - nothing was written.  Add --execute and --tier {0} to write.".format(max(tiers)))
+        return 0
+    policy = safety.SafetyPolicy(args.tier)
+    try:
+        policy.check(max(tiers))
+    except safety.SafetyError as exc:
+        print("REFUSED:", exc)
+        return 2
+    phrase = batch.confirmation_phrase(prepared)
+    runnable = [e["ip"] for e in prepared["entries"] if not e.get("blocked")]
+    if args.confirm:
+        ok = args.confirm.strip() == phrase or (len(runnable) == 1 and args.confirm.strip() == runnable[0])
+    elif sys.stdin.isatty():
+        ok = input("Type '{0}' to write, anything else to cancel: ".format(phrase)).strip() == phrase
+    else:
+        print("Not a terminal: pass --confirm \"{0}\" to execute.".format(phrase))
+        ok = False
+    if not ok:
+        print("Cancelled - nothing was written.")
+        safety.audit("session-cancelled", session=prepared["session"], meters=runnable)
+        return 1
+    needs_pw = any(get_table(e["plan"].table_key).password_element for e in prepared["entries"] if "plan" in e)
+    password = safety.get_password() if needs_pw else None
+    manifest = batch.execute(prepared, lambda ip: _client(args, ip), policy, password, planner, parallel=parallel,
+                             continue_on_error=bool(getattr(args, "continue_on_error", False)),
+                             reason=getattr(args, "reason", "") or "")
+    password = None                                     # noqa: F841 - drop the reference
+    for ip in [e["ip"] for e in prepared["entries"]]:
+        r = manifest["results"].get(ip)
+        print("{0:<15} {1}".format(ip, "not run" if r is None else ("OK  " if r["ok"] else "FAIL") + " " + r["message"]))
+    if label.startswith("set_N11"):
+        print("Undo: python ab_admin_cli.py restore --session {0} --tables N11 --execute --tier 2".format(
+            prepared["session"]))
+    elif label == "set_time":
+        print("Clock written; the meter clocks before the write are in the session snapshots (F14).")
+    return 0 if all(r["ok"] for r in manifest["results"].values()) and not manifest["not_run"] else 3
+
+
 def cmd_set(args: argparse.Namespace) -> int:
-    with _client(args) as meter:
-        plan = meter.plan_table_write(args.table, _parse_assignments(args.assignments))
-        return _run_plan(args, meter, plan)
+    changes = _parse_assignments(args.assignments)
+    return _run_session(args, batch.planner_set(args.table.upper(), changes), "set_" + args.table.upper())
 
 
 def cmd_cmd(args: argparse.Namespace) -> int:
-    with _client(args) as meter:
-        plan = commands.plan_command(meter, args.name, args.argument)
-        return _run_plan(args, meter, plan)
+    argument = args.argument
+    if args.name == "set_time" and argument:
+        import datetime as _dt
+        argument = _dt.datetime.fromisoformat(argument)
+    return _run_session(args, batch.planner_command(args.name, argument, clock=args.clock), args.name,
+                        parallel=(args.name == "set_time"))
 
 
 def cmd_restore(args: argparse.Namespace) -> int:
-    backup = safety.read_backup(args.file)
-    with _client(args, backup["ip"]) as meter:
-        return _run_plan(args, meter, meter.plan_restore(backup))
+    if args.file:                                       # 0.0.x: one backup file
+        backup = safety.read_backup(args.file)
+        with _client(args, backup["ip"]) as meter:
+            return _run_plan(args, meter, meter.plan_restore(backup))
+    session = args.session or (batch.last_session_with_writes() if args.undo_last else None)
+    if not session:
+        print("Give a backup file, --session <id> or --undo-last (see: sessions).")
+        return 2
+    tables = [t.strip().upper() for t in args.tables.split(",")]
+    snap_ips = [os.path.splitext(f)[0].replace("_", ".") for f in os.listdir(os.path.join(batch.sessions_dir(), session))
+                if f.endswith(".json") and f != "session.json"]
+    ips = _write_ips(args) if (getattr(args, "ips", None) or args.ip) else snap_ips
+    print("Restore session {0}, tables {1}, meters {2}".format(session, tables, ips))
+    rc = 0
+    for ip in ips:
+        with _client(args, ip) as meter:
+            plans = batch.plan_session_restore(meter, session, tables)
+            if not plans:
+                print("{0}: already equal to the snapshot - nothing to write.".format(ip))
+                continue
+            for plan in plans:
+                rc = max(rc, _run_plan(args, meter, plan))
+    return rc
+
+
+def cmd_snapshot(args: argparse.Namespace) -> int:
+    """Read-only snapshot of every meter (no write)."""
+    session = batch.new_session_id("snapshot")
+    for ip in _ips(args):
+        try:
+            with _client(args, ip) as meter:
+                rec = batch.snapshot(meter, session)
+            print("{0:<15} saved {1}  (meter clock {2})".format(ip, rec["path"], rec.get("meter_clock")))
+        except Exception as exc:                        # noqa: BLE001
+            print("{0:<15} FAILED {1}".format(ip, exc))
+    return 0
+
+
+def cmd_sessions(args: argparse.Namespace) -> int:
+    for s in batch.list_sessions()[:args.limit]:
+        res = s.get("results", {})
+        print("{0}  {1:<14} meters {2}  ok {3}".format(s["session"], s.get("description", ""), s.get("meters", "-"),
+                                                       {ip: r.get("ok") for ip, r in res.items()} or "-"))
+    return 0
+
+
+def cmd_wave(args: argparse.Namespace) -> int:
+    """Oscillograph capture(s) of one or more meters -> .vszh5 (tier 1 command writes)."""
+    import datetime as _dt
+    import threading as _th
+    ips = _ips(args)
+    plan: Dict[str, Any] = {}
+    for ip in ips:
+        try:
+            with _client(args, ip) as meter:
+                st = waveform.osc_settings(meter)
+            chans = waveform.resolve_channels(args.channels.split(","), st)
+            plan[ip] = (st, chans)
+            print("{0:<15} type {1} ({2}), fs {3:.6g} Hz{4}, channels {5}".format(
+                ip, st["oscillograph_type"], st["type_text"], st["fs_hz"], " (derived)" if st["fs_derived"] else "",
+                ", ".join("{0}={1}".format(waveform.CHANNELS[c], st["channels"][c]) for c in chans)))
+        except Exception as exc:                        # noqa: BLE001
+            print("{0:<15} NOT USED: {1}".format(ip, exc))
+    if not plan:
+        return 1
+    every = waveform.parse_interval(args.every) if args.every else 0.0
+    start = None
+    if args.start:
+        hh, mm = (int(x) for x in args.start.split(":"))
+        start = _dt.datetime.now().replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if start < _dt.datetime.now():
+            start += _dt.timedelta(days=1)
+    times = waveform.schedule_times(start, every or 1.0, args.count if every else 1)
+    print("Captures at: {0}{1}".format(", ".join(t.strftime("%Y-%m-%d %H:%M:%S") for t in times[:6]),
+                                         " ..." if len(times) > 6 else ""))
+    print("Output: {0}".format(os.path.abspath(args.out)))
+    print("Each capture writes N13 commands (tier 1): trigger, one channel select per channel, release.")
+    if not args.execute:
+        print("DRY RUN - nothing was written.  Add --execute --tier 1 to capture.")
+        return 0
+    policy = safety.SafetyPolicy(args.tier)
+    try:
+        policy.check(1)
+    except safety.SafetyError as exc:
+        print("REFUSED:", exc)
+        return 2
+    phrase = "CAPTURE {0} METER{1}".format(len(plan), "" if len(plan) == 1 else "S")
+    ok = (args.confirm or "").strip() == phrase or (
+        not args.confirm and sys.stdin.isatty() and input("Type '{0}': ".format(phrase)).strip() == phrase)
+    if not ok:
+        print("Cancelled.")
+        return 1
+    password = safety.get_password()
+    lock = _th.Lock()
+
+    def one(ip: str) -> None:
+        st, chans = plan[ip]
+        with _client(args, ip) as meter:
+            cap = waveform.capture(meter, policy, password, chans, st, capture_no=args.capture)
+        with lock:
+            tag = waveform.append_vszh5(args.out, cap)
+            print("{0}  {1:<15} capture {2}: {3}".format(_dt.datetime.now().strftime("%H:%M:%S"), ip, tag,
+                                                               ", ".join("{0} {1} pts".format(n, len(c["counts"]))
+                                                                         for n, c in cap.channels.items())))
+    try:
+        for when in times:
+            wait = (when - _dt.datetime.now()).total_seconds()
+            if wait > 0:
+                time.sleep(wait)
+            workers = [_th.Thread(target=lambda i=ip: _safe(one, i), daemon=True) for ip in plan]
+            for w in workers:
+                w.start()
+            for w in workers:
+                w.join()
+    except KeyboardInterrupt:
+        print("Stopped by Ctrl+C (every running capture released its hold).")
+    password = None                                     # noqa: F841
+    return 0
+
+
+def _safe(func: Any, ip: str) -> None:
+    """Run one meter's capture; report instead of raising (other meters go on)."""
+    try:
+        func(ip)
+    except Exception as exc:                            # noqa: BLE001
+        print("{0:<15} capture FAILED: {1}".format(ip, exc))
+
+
+def cmd_clocksync(args: argparse.Namespace) -> int:
+    """Measure every meter's clock; set only the ones off by more than --threshold (0.3.0)."""
+    ips = _ips(args)
+    policy, password = None, None
+    if args.execute:
+        policy = safety.SafetyPolicy(args.tier)
+        try:
+            policy.check(1)
+        except safety.SafetyError as exc:
+            print("REFUSED:", exc)
+            return 2
+        if args.unattended:
+            if not os.environ.get(safety.ENV_PASSWORD):
+                print("--unattended needs the unit password in {0} (scheduled-task / service "
+                      "environment).".format(safety.ENV_PASSWORD))
+                return 2
+        else:
+            phrase = "SYNC CLOCKS"
+            ok = (args.confirm or "").strip() == phrase or (
+                not args.confirm and sys.stdin.isatty() and
+                input("Meters off by more than {0} s will be set to this PC's {1} time. Type '{2}': ".format(
+                    args.threshold, args.clock, phrase)).strip() == phrase)
+            if not ok:
+                print("Cancelled - nothing was written.")
+                return 1
+        password = safety.get_password()
+    results = clocksync.run(ips, lambda ip: _client(args, ip), policy, password, args.threshold, args.clock,
+                            execute=bool(args.execute))
+    password = None                                     # noqa: F841
+    if args.json:
+        print(json.dumps(results, indent=2, default=str))
+    else:
+        rows = []
+        for r in results:
+            b, a = r.get("before", {}), r.get("after", {})
+            rows.append((r["ip"], SITE_METERS.get(r["ip"], ""), b.get("meter_time", "") or "",
+                         clocksync.skew_text(b.get("skew_s")) if b else "", r["action"],
+                         clocksync.skew_text(a.get("skew_s")) if a else ""))
+        print(_table_text(rows, ["IP", "Name", "Meter clock", "Skew before", "Action", "Skew after"]))
+        print("PC clock: {0} ({1}); threshold {2} s; log {3}".format(
+            datetime.datetime.now().isoformat(sep=" ", timespec="seconds"), args.clock, args.threshold,
+            os.path.join(safety.state_dir(), "clocksync.jsonl")))
+        if not args.execute:
+            print("DRY RUN - nothing was written.  Add --execute --tier 1 (and --unattended in a scheduled task).")
+    return clocksync.exit_code(results)
+
+
+def cmd_wiring(args: argparse.Namespace) -> int:
+    """CT / PT wiring plausibility of every meter (read only)."""
+    rc = 0
+    for ip in _ips(args):
+        try:
+            res = diag.wiring_one(ip, lambda i: _client(args, i))
+        except Exception as exc:                        # noqa: BLE001
+            print("{0:<15} not reachable: {1}".format(ip, exc))
+            continue
+        if args.json:
+            print(json.dumps(res, indent=2, default=str))
+            continue
+        print("{0} ({1}): {2}   rotation {3}, I unbalance {4:.1f} %, V unbalance {5:.2f} %".format(
+            ip, SITE_METERS.get(ip, ""), res["verdict"], res["phase_rotation"], res["current_unbalance_pct"],
+            res["voltage_unbalance_pct"]))
+        rows = [(ph["phase"], _g(ph["P_W"] / 1e3), _g(ph["Q_var"] / 1e3), "{0:.1f}".format(ph["phi_deg"]),
+                 ph["quadrant"], _g(ph["abs_pf"]), ph["lead_lag"], _g(ph["I_A"])) for ph in res["phases"]]
+        print(_table_text(rows, ["Phase", "kW", "kvar", "phi deg", "Quadrant", "|PF|", "lead/lag", "A"]))
+        for flag in res["flags"]:
+            print("  - " + flag)
+        rc = max(rc, 1 if res["flags"] else 0)
+    print("Reference: 1403-IN001A Fig. 4.3 / Table 4.5 (signs), Fig. 2.5 (polarity); docs/plans/"
+          "AB_GBT_051_CT_Wiring_Install_Troubleshoot_v0.0.1.pdf")
+    return rc
 
 
 def cmd_log(args: argparse.Namespace) -> int:
@@ -425,7 +734,14 @@ def cmd_log(args: argparse.Namespace) -> int:
 def _ips(args: argparse.Namespace) -> List[str]:
     """--ips, else --ip, else the five site meters."""
     text = getattr(args, "ips", None) or args.ip or ",".join(SITE_METERS)
+    if text.strip().lower() == "site":
+        return list(SITE_METERS)
     return [ip.strip() for ip in text.split(",") if ip.strip()]
+
+
+def _g(value: Any) -> str:
+    """Display-only short number ('' for None); stored values are never rounded."""
+    return "" if value is None else "{0:.7g}".format(value)
 
 
 def cmd_inventory(args: argparse.Namespace) -> int:
@@ -439,13 +755,15 @@ def cmd_inventory(args: argparse.Namespace) -> int:
     for r in rows:
         n11, n30 = r.get("n11", {}), r.get("n30", {})
         table.append((r["ip"], SITE_METERS.get(r["ip"], ""), r["status"], r.get("mac", ""),
-                      r.get("pt_ratio", ""), r.get("ct_ratio", ""), r.get("n11_text", {}).get("oscillograph_type", ""),
+                      _g(r.get("pt_ratio")), _g(r.get("ct_ratio")), r.get("n11_text", {}).get("oscillograph_type", ""),
                       n30.get("master_module_frn", ""), n30.get("device_id", ""), r.get("meter_clock", ""),
-                      r.get("clock_skew_s", "")))
+                      r.get("clock_skew_text", ""), r.get("wiring_text", "")[:40]))
         for msg in r.get("errors", []) + ([r["warning"]] if r.get("warning") else []):
             print("  {0}: {1}".format(r["ip"], msg))
     print(_table_text(table, ["IP", "Name", "Status", "MAC", "PT ratio", "CT ratio", "Oscillograph type",
-                              "FRN", "Dev ID", "Meter clock", "Skew s"]))
+                              "FRN", "Dev ID", "Meter clock", "Clock skew", "Wiring"]))
+    print("Ratios from web page 0 floats when available (N11 integers truncate); full values in --json "
+          "and the registry.")
     print("Registry: {0}".format(args.registry or os.path.join(safety.state_dir(), "meters.json")))
     return 0 if any(r["status"] != "not connected" for r in rows) else 1
 
@@ -454,9 +772,15 @@ def cmd_offsets(args: argparse.Namespace) -> int:
     """Element-offset and reply-size test of one meter (read only)."""
     with _client(args) as meter:
         res = diag.offset_test(meter)
-    print(json.dumps(res, indent=2, default=str) if args.json else
-          "{0}\n  offset honoured: {1}\n  {2}\n  F40 reply sizes: {3}\n  single-element read: {4}".format(
-              res["ip"], res["offset_honoured"], res["verdict"], res["f40_reply_sizes"], res["single_read_stats_s"]))
+    if args.json:
+        print(json.dumps(res, indent=2, default=str))
+        return 0
+    print("{0}\n  offset honoured: {1}\n  {2}\n  votes: {3}\n  reply sizes: {4}\n  single-element read: {5}".format(
+        res["ip"], res["offset_honoured"], res["verdict"], res["votes"], res["f40_reply_sizes"],
+        res["single_read_stats_s"]))
+    rows = [(r["element"], _g(r["whole"]), _g(r["single"]), ",".join(str(m) for m in r["matches"]) or "-")
+            for r in res["element_map"]]
+    print(_table_text(rows, ["Element k", "Whole-table value", "Single read at k", "Matches element(s)"]))
     return 0
 
 
@@ -512,6 +836,14 @@ def build_parser() -> argparse.ArgumentParser:
     write_opts.add_argument("--tier", type=int, choices=(0, 1, 2, 3), default=argparse.SUPPRESS)
     write_opts.add_argument("--execute", action="store_true", default=argparse.SUPPRESS)
     write_opts.add_argument("--confirm", default=argparse.SUPPRESS)
+    # 0.1.0: multi-meter write sessions
+    session_opts = argparse.ArgumentParser(add_help=False)
+    session_opts.add_argument("--ips", help="comma-separated meters, or 'site' for all five (default: --ip)")
+    session_opts.add_argument("--skip-web-compare", action="store_true",
+                              help="do not compare web page and data table before writing (needs --reason)")
+    session_opts.add_argument("--reason", default="", help="why the web comparison is skipped (audited)")
+    session_opts.add_argument("--continue-on-error", action="store_true",
+                              help="keep writing the other meters after a failure")
 
     sub.add_parser("probe", help="read-only discovery of one meter").set_defaults(func=cmd_probe)
     sub.add_parser("tables", help="list the data tables").set_defaults(func=cmd_tables)
@@ -567,22 +899,59 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=cmd_audit)
     sub.add_parser("commands", help="list named commands").set_defaults(func=cmd_commands)
-    p = sub.add_parser("set", parents=[write_opts], help="change configuration fields (dry run unless --execute)")
+    p = sub.add_parser("set", parents=[write_opts, session_opts],
+                       help="change configuration fields on one or more meters (dry run unless --execute)")
     p.add_argument("table", choices=["N11", "N12", "N31", "n11", "n12", "n31"])
     p.add_argument("assignments", nargs="+", metavar="key=value")
     p.set_defaults(func=cmd_set)
-    p = sub.add_parser("cmd", parents=[write_opts], help="run one named command (dry run unless --execute)")
+    p = sub.add_parser("cmd", parents=[write_opts, session_opts],
+                       help="run one named command on one or more meters (dry run unless --execute)")
     p.add_argument("name", choices=sorted(commands.COMMANDS))
     p.add_argument("argument", nargs="?", help="command data (channel, ISO time, kWh, relay action ...)")
+    p.add_argument("--clock", choices=("local", "utc"), default="local",
+                   help="set_time: this PC's local time (default) or UTC")
     p.set_defaults(func=cmd_cmd)
+    p = sub.add_parser("snapshot", help="save N11, N12, N16, N30, F14 of every meter (read only)")
+    p.add_argument("--ips")
+    p.set_defaults(func=cmd_snapshot)
+    p = sub.add_parser("sessions", help="list write sessions and snapshots")
+    p.add_argument("--limit", type=int, default=20)
+    p.set_defaults(func=cmd_sessions)
+    p = sub.add_parser("wave", parents=[write_opts],
+                       help="oscillograph capture(s) -> .vszh5 (tier 1 N13 commands; dry run unless --execute)")
+    p.add_argument("--ips", help="comma-separated (default: --ip)")
+    p.add_argument("--channels", default="all", help="all | V1,I1,... | ChA,ChB | 1,2,... (default all)")
+    p.add_argument("--out", default="waveforms.vszh5", help="session .vszh5 (appended)")
+    p.add_argument("--every", help="schedule interval, e.g. 30s, 15m, 1h (default: one capture now)")
+    p.add_argument("--count", type=int, default=1, help="number of scheduled captures")
+    p.add_argument("--start", help="first capture at HH:MM (local; next occurrence)")
+    p.add_argument("--capture", type=int, choices=(1, 2), default=1, help="capture #1 or #2 (2-capture types)")
+    p.set_defaults(func=cmd_wave)
+    p = sub.add_parser("clocksync", parents=[write_opts],
+                       help="set the meter clocks from this (NTP-synchronised) PC when off by > threshold")
+    p.add_argument("--ips", help="comma-separated or 'site' (default: --ip, else the five site meters)")
+    p.add_argument("--threshold", type=float, default=clocksync.DEFAULT_THRESHOLD_S,
+                   help="seconds; meters within +-threshold are not written (default 2)")
+    p.add_argument("--clock", choices=("local", "utc"), default="local", help="time written (default local)")
+    p.add_argument("--unattended", action="store_true",
+                   help="no typed confirmation (scheduled task); password from AB_ADMIN_PASSWORD only")
+    p.set_defaults(func=cmd_clocksync)
+    p = sub.add_parser("wiring", help="CT / PT wiring plausibility (read only)")
+    p.add_argument("--ips")
+    p.set_defaults(func=cmd_wiring)
     p = sub.add_parser("log", parents=[write_opts], help="select and read a log (writes N22, tier 1)")
     p.add_argument("kind", choices=["event", "minmax", "snapshot", "power"])
     p.add_argument("--count", type=int, default=10)
     p.add_argument("--reverse", action="store_true", help="newest first")
     p.add_argument("--first-param", type=int, default=1, help="Min/Max: first parameter id (Table B.22)")
     p.set_defaults(func=cmd_log)
-    p = sub.add_parser("restore", parents=[write_opts], help="write a backup back (dry run unless --execute)")
-    p.add_argument("file")
+    p = sub.add_parser("restore", parents=[write_opts],
+                       help="write a backup or a session snapshot back (dry run unless --execute)")
+    p.add_argument("file", nargs="?", help="one backup file (0.0.x style)")
+    p.add_argument("--session", help="session id (see: sessions)")
+    p.add_argument("--undo-last", action="store_true", help="the newest session that wrote something")
+    p.add_argument("--tables", default="N11", help="tables to restore: N11 (tier 2), N12 (tier 3)")
+    p.add_argument("--ips", help="restrict to these meters (default: every meter of the session)")
     p.set_defaults(func=cmd_restore)
     return parser
 

@@ -11,7 +11,7 @@
  Title          : AB Power Meter Admin package (higher-access companion of the
                   AB Power Meter Monitor; the monitor itself is NOT changed)
  Filename       : ab_admin/__init__.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.3.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -41,9 +41,14 @@ REVISION HISTORY
 ----------------
 0.0.1  2026-12-03  First internal draft.
 0.0.2  2026-12-03  Phase 0: diag module (inventory/offsets/websnap/bench); Python 3.7.
+0.0.3  2026-12-03  Phase 0 fixes from the first real-meter run (MAC, ratios, offsets map).
+0.1.0  2026-12-04  Phase 1: batch.py sessions/snapshot/restore, wiring check, GUI Meters tab.
+0.2.0  2026-12-04  Phase 3: waveform.py recorder, CLI wave, GUI Waveform tab.
+0.3.0  2026-12-04  clocksync.py: scheduled clock setting from an NTP-synchronised PC.
+0.3.1  2026-12-04  waveform.py: one capture per meter at a time (cross-process lock).
 ===============================================================================
 """
 
-__version__ = "0.0.2"
+__version__ = "0.3.1"
 
 __all__ = ["__version__"]

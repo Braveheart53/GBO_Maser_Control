@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Admin - GUI
  Filename       : ab_admin_gui.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.3.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -60,6 +60,13 @@ REVISION HISTORY
 ----------------
 0.0.1  2026-12-03  First internal draft.
 0.0.2  2026-12-03  Verified on Python 3.7.12 (header only; code unchanged).
+0.1.0  2026-12-04  Meters tab: read-only inventory of all site meters (MAC, ratios,
+                   oscillograph type, firmware, clock skew, wiring check).
+0.2.0  2026-12-04  Waveform tab: meter and channel tick boxes, capture now or on
+                   a schedule, live pyqtgraph build-up per 48-point block,
+                   recording to .vszh5, Stop / Abort always releases the hold.
+0.3.0  2026-12-04  Meters tab: clock check (read only) and clock sync (T1) with
+                   threshold and local / UTC.
 ===============================================================================
 """
 
@@ -99,12 +106,12 @@ QAction = getattr(QtGui, "QAction", None) or getattr(QtWidgets, "QAction")   # Q
 Signal = getattr(QtCore, "Signal", None) or getattr(QtCore, "pyqtSignal")
 
 from ab_admin import __version__ as PKG_VERSION  # noqa: E402
-from ab_admin import commands, compare, safety  # noqa: E402
+from ab_admin import clocksync, commands, compare, diag, safety, waveform  # noqa: E402
 from ab_admin.client import MeterAdminClient, TableReading  # noqa: E402
 from ab_admin.schema_pm2 import TABLES, TIER_NAMES, MINMAX_PARAMETERS, get_table  # noqa: E402
 from ab_admin.transport_csp import probe_ports  # noqa: E402
 
-__version__ = "0.0.2"
+__version__ = "0.3.0"
 
 logger = logging.getLogger("ABAdmin.gui")
 
@@ -314,6 +321,8 @@ class AdminWindow(QtWidgets.QMainWindow):
         horizontal = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
         horizontal.addWidget(self._build_left(ip, port))
         self.tabs = QtWidgets.QTabWidget()
+        self.tabs.addTab(self._build_meters_tab(), "Meters")
+        self.tabs.addTab(self._build_wave_tab(), "Waveform")
         self.tabs.addTab(self._build_tables_tab(), "Tables")
         self.tabs.addTab(self._build_commands_tab(), "Commands")
         self.tabs.addTab(self._build_logs_tab(), "Logs")
@@ -350,7 +359,7 @@ class AdminWindow(QtWidgets.QMainWindow):
         form.addRow("Element base:", self.base_combo)
         self.bytes_spin = QtWidgets.QSpinBox()
         self.bytes_spin.setRange(8, 236)
-        self.bytes_spin.setValue(120)
+        self.bytes_spin.setValue(236)            # 0.1.0: whole-table reads (offset behaviour unconfirmed)
         form.addRow("Max bytes/reply:", self.bytes_spin)
         self.timeout_spin = QtWidgets.QDoubleSpinBox()
         self.timeout_spin.setRange(1.0, 60.0)
@@ -498,6 +507,368 @@ class AdminWindow(QtWidgets.QMainWindow):
         layout.addWidget(self.diag_text)
         return tab
 
+    # 0.1.0: read-only inventory of every meter --------------------------------------
+    METER_COLUMNS = ["IP", "Status", "MAC", "PT ratio", "CT ratio", "Oscillograph type", "FRN", "Device ID",
+                     "Meter clock", "Clock skew", "Wiring"]
+    SITE_IPS = "10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54"
+
+    def _build_meters_tab(self) -> QtWidgets.QWidget:
+        tab = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(tab)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Meters:"))
+        self.meters_edit = QtWidgets.QLineEdit(self.SITE_IPS)
+        self.meters_edit.setToolTip("Comma-separated IPs; meters not yet connected are listed as 'not connected'.")
+        row.addWidget(self.meters_edit, 1)
+        button = QtWidgets.QPushButton("Read inventory (read only)")
+        button.clicked.connect(self._read_inventory)
+        row.addWidget(button)
+        layout.addLayout(row)
+        # 0.3.0: clock sync from this (NTP-synchronised) PC
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Clock sync: threshold"))
+        self.sync_threshold = QtWidgets.QDoubleSpinBox()
+        self.sync_threshold.setRange(0.1, 3600.0)
+        self.sync_threshold.setValue(clocksync.DEFAULT_THRESHOLD_S)
+        self.sync_threshold.setSuffix(" s")
+        row.addWidget(self.sync_threshold)
+        self.sync_clock = QtWidgets.QComboBox()
+        self.sync_clock.addItems(["local", "utc"])
+        row.addWidget(self.sync_clock)
+        b = QtWidgets.QPushButton("Check clocks (read only)")
+        b.clicked.connect(lambda: self._clock_sync(execute=False))
+        row.addWidget(b)
+        b = QtWidgets.QPushButton("Sync clocks now (T1)")
+        b.clicked.connect(lambda: self._clock_sync(execute=True))
+        row.addWidget(b)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.meters_table = QtWidgets.QTableWidget(0, len(self.METER_COLUMNS))
+        self.meters_table.setHorizontalHeaderLabels(self.METER_COLUMNS)
+        self.meters_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        layout.addWidget(self.meters_table)
+        note = QtWidgets.QLabel("MAC from the meter's web index page; ratios from the page-0 floats; wiring per "
+                                "1403-IN001A Fig. 4.3 (negative PF = lagging, not a fault). Saved to "
+                                "<state dir>/meters.json.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        return tab
+
+    def _clock_sync(self, execute: bool) -> None:
+        """Measure every listed meter's clock; with execute set the ones off by > threshold."""
+        ips = [i.strip() for i in self.meters_edit.text().split(",") if i.strip()]
+        threshold, clock = self.sync_threshold.value(), self.sync_clock.currentText()
+        port, timeout = self.port_spin.value(), self.timeout_spin.value()
+        policy, password = None, None
+        if execute:
+            policy = self.policy()
+            try:
+                policy.check(1)
+            except safety.SafetyError as exc:
+                QtWidgets.QMessageBox.warning(self, "Clock sync", "{0}\nSet the access level to T1.".format(exc))
+                return
+            text = ("Meters off by more than {0} s will be set to this PC's {1} time.\n"
+                    "This PC should follow NTP.\n\nMeters: {2}").format(threshold, clock, ", ".join(ips))
+            if QtWidgets.QMessageBox.question(self, "Confirm clock sync", text) != \
+                    QtWidgets.QMessageBox.StandardButton.Yes:
+                return
+            try:
+                password = safety.get_password(lambda: self._ask_password())
+            except safety.SafetyError as exc:
+                QtWidgets.QMessageBox.warning(self, "Clock sync", str(exc))
+                return
+
+        def work() -> List[Dict[str, Any]]:
+            return clocksync.run(ips, lambda ip: MeterAdminClient(
+                ip, port if ip == self.current_ip() else 2222, timeout=timeout, connect_timeout=min(5.0, timeout)),
+                policy, password, threshold, clock, execute=execute)
+
+        def done(results: List[Dict[str, Any]]) -> None:
+            lines = ["{0:<15} {1:<26} before {2:<22} after {3}".format(
+                r["ip"], r["action"], clocksync.skew_text(r.get("before", {}).get("skew_s")) if r.get("before") else "-",
+                clocksync.skew_text(r.get("after", {}).get("skew_s")) if r.get("after") else "-") for r in results]
+            logger.info("Clock sync (%s):\n%s", "executed" if execute else "check only", "\n".join(lines))
+            QtWidgets.QMessageBox.information(self, "Clock sync", "\n".join(lines))
+
+        self._run(work, done, "Clock sync" if execute else "Clock check")
+
+    def _ask_password(self) -> Optional[str]:
+        """Masked password dialog (None = cancelled)."""
+        text, ok = QtWidgets.QInputDialog.getText(self, "Unit password", "Unit password (all meters):",
+                                                  QtWidgets.QLineEdit.EchoMode.Password)
+        return text if ok else None
+
+    def _read_inventory(self) -> None:
+        ips = [i.strip() for i in self.meters_edit.text().split(",") if i.strip()]
+        port, timeout = self.port_spin.value(), self.timeout_spin.value()
+
+        def work() -> List[Dict[str, Any]]:
+            return diag.inventory(ips, factory=lambda ip: MeterAdminClient(ip, port, timeout=timeout,
+                                                                         connect_timeout=min(5.0, timeout)))
+
+        self._run(work, self._fill_meters, "Inventory")
+
+    def _fill_meters(self, rows: List[Dict[str, Any]]) -> None:
+        """One table row per meter (display rounding only; the registry keeps full values)."""
+        self.meters_table.setRowCount(len(rows))
+        fmt = lambda v: "" if v is None else ("{0:.7g}".format(v) if isinstance(v, float) else str(v))  # noqa: E731
+        for i, r in enumerate(rows):
+            n30 = r.get("n30", {})
+            cells = [r["ip"], r["status"], r.get("mac", ""), fmt(r.get("pt_ratio")), fmt(r.get("ct_ratio")),
+                     r.get("n11_text", {}).get("oscillograph_type", ""), fmt(n30.get("master_module_frn")),
+                     fmt(n30.get("device_id")), r.get("meter_clock", ""), r.get("clock_skew_text", ""),
+                     r.get("wiring_text", "")]
+            for j, text in enumerate(cells):
+                item = QtWidgets.QTableWidgetItem(str(text))
+                if j == 10 and str(text).startswith("CHECK"):
+                    item.setForeground(QtGui.QColor("#d9534f"))
+                self.meters_table.setItem(i, j, item)
+        self.meters_table.resizeColumnsToContents()
+
+    # 0.2.0: waveform panel -------------------------------------------------------------
+    WAVE_CHANNELS = ["V1", "I1", "V2", "I2", "V3", "I3", "I4"]
+
+    def _build_wave_tab(self) -> QtWidgets.QWidget:
+        """Meters and channels by tick box, capture now or on a schedule, live pyqtgraph, .vszh5."""
+        tab = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(tab)
+        grid = QtWidgets.QGridLayout()
+        grid.addWidget(QtWidgets.QLabel("Meters:"), 0, 0)
+        self.wave_meter_boxes: Dict[str, Any] = {}
+        for i, ip in enumerate(self.SITE_IPS.split(",")):
+            box = QtWidgets.QCheckBox(ip)
+            box.setChecked(ip in ("10.16.130.51", "10.16.130.54"))
+            self.wave_meter_boxes[ip] = box
+            grid.addWidget(box, 0, 1 + i)
+        self.wave_this_box = QtWidgets.QCheckBox("IP on the left")
+        self.wave_this_box.setToolTip("Also capture the meter selected in the left panel (e.g. a test emulator).")
+        grid.addWidget(self.wave_this_box, 0, 6)
+        grid.addWidget(QtWidgets.QLabel("Channels:"), 1, 0)
+        self.wave_chan_boxes: Dict[str, Any] = {}
+        for i, name in enumerate(self.WAVE_CHANNELS):
+            box = QtWidgets.QCheckBox(name)
+            box.setChecked(name in ("V1", "I1"))
+            self.wave_chan_boxes[name] = box
+            grid.addWidget(box, 1, 1 + i)
+        layout.addLayout(grid)
+        row = QtWidgets.QHBoxLayout()
+        b = QtWidgets.QPushButton("Read settings (read only)")
+        b.clicked.connect(self._wave_settings)
+        row.addWidget(b)
+        row.addWidget(QtWidgets.QLabel("Capture #"))
+        self.wave_capture_combo = QtWidgets.QComboBox()
+        self.wave_capture_combo.addItems(["1", "2"])
+        row.addWidget(self.wave_capture_combo)
+        self.wave_now_btn = QtWidgets.QPushButton("Capture now")
+        self.wave_now_btn.clicked.connect(lambda: self._wave_start(scheduled=False))
+        row.addWidget(self.wave_now_btn)
+        row.addWidget(QtWidgets.QLabel("every"))
+        self.wave_every = QtWidgets.QSpinBox()
+        self.wave_every.setRange(1, 1440)
+        self.wave_every.setValue(15)
+        self.wave_every.setSuffix(" min")
+        row.addWidget(self.wave_every)
+        row.addWidget(QtWidgets.QLabel("count"))
+        self.wave_count = QtWidgets.QSpinBox()
+        self.wave_count.setRange(1, 100000)
+        self.wave_count.setValue(8)
+        row.addWidget(self.wave_count)
+        self.wave_sched_btn = QtWidgets.QPushButton("Start schedule")
+        self.wave_sched_btn.clicked.connect(lambda: self._wave_start(scheduled=True))
+        row.addWidget(self.wave_sched_btn)
+        self.wave_stop_btn = QtWidgets.QPushButton("Stop / Abort")
+        self.wave_stop_btn.setEnabled(False)
+        self.wave_stop_btn.clicked.connect(self._wave_stop_now)
+        row.addWidget(self.wave_stop_btn)
+        row.addStretch(1)
+        layout.addLayout(row)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Record to:"))
+        self.wave_out = QtWidgets.QLineEdit(os.path.join(safety.state_dir(), "waveforms.vszh5"))
+        row.addWidget(self.wave_out, 1)
+        browse = QtWidgets.QPushButton("Browse ...")
+        browse.clicked.connect(self._wave_browse)
+        row.addWidget(browse)
+        layout.addLayout(row)
+        self.wave_status = QtWidgets.QLabel("Read settings first. Captures send N13 commands (tier 1).")
+        self.wave_status.setWordWrap(True)
+        layout.addWidget(self.wave_status)
+        self._wave_curves: Dict[Any, Any] = {}
+        self._wave_info: Dict[str, Any] = {}
+        self._wave_stop = threading.Event()
+        self._wave_thread: Optional[threading.Thread] = None
+        try:
+            import pyqtgraph as pg                                 # live plots (optional)
+            self._pg = pg
+            self.wave_plot = pg.GraphicsLayoutWidget()
+            self.wave_pv = self.wave_plot.addPlot(row=0, col=0, title="Voltage (V, primary)")
+            self.wave_pa = self.wave_plot.addPlot(row=1, col=0, title="Current (A, primary)")
+            for plot in (self.wave_pv, self.wave_pa):
+                plot.showGrid(x=True, y=True, alpha=0.3)
+                plot.addLegend(offset=(10, 10))
+                plot.setLabel("bottom", "Time", units="s")
+            layout.addWidget(self.wave_plot, 1)
+        except Exception as exc:                                   # noqa: BLE001 - recording still works
+            self._pg = None
+            layout.addWidget(QtWidgets.QLabel("pyqtgraph not available ({0}) - recording only.".format(exc)), 1)
+        return tab
+
+    def _wave_ips(self) -> List[str]:
+        ips = [ip for ip, box in self.wave_meter_boxes.items() if box.isChecked()]
+        if self.wave_this_box.isChecked() and self.current_ip() and self.current_ip() not in ips:
+            ips.append(self.current_ip())
+        return ips
+
+    def _wave_factory(self, ip: str) -> MeterAdminClient:
+        port = self.port_spin.value() if ip == self.current_ip() else 2222
+        return MeterAdminClient(ip, port, timeout=self.timeout_spin.value(), connect_timeout=5.0)
+
+    def _wave_browse(self) -> None:
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Record to", self.wave_out.text(),
+                                                        "Veusz HDF5 (*.vszh5)")
+        if path:
+            self.wave_out.setText(path)
+
+    def _wave_settings(self) -> None:
+        ips = self._wave_ips()
+        names = [n for n, box in self.wave_chan_boxes.items() if box.isChecked()]
+
+        def work() -> Dict[str, Any]:
+            out = {}
+            for ip in ips:
+                try:
+                    with self._wave_factory(ip) as meter:
+                        st = waveform.osc_settings(meter)
+                    out[ip] = {"settings": st, "channels": waveform.resolve_channels(names, st)}
+                except Exception as exc:                           # noqa: BLE001
+                    out[ip] = {"error": str(exc)}
+            return out
+
+        def done(info: Dict[str, Any]) -> None:
+            self._wave_info = info
+            lines = []
+            for ip, i in info.items():
+                if "error" in i:
+                    lines.append("{0}: NOT USED - {1}".format(ip, i["error"]))
+                else:
+                    st = i["settings"]
+                    lines.append("{0}: type {1} ({2}), fs {3:.6g} Hz{4}, capture: {5}".format(
+                        ip, st["oscillograph_type"], st["type_text"], st["fs_hz"],
+                        " (derived)" if st["fs_derived"] else "",
+                        ", ".join("{0}={1}".format(waveform.CHANNELS[c], st["channels"][c]) for c in i["channels"])))
+            self.wave_status.setText("\n".join(lines) or "No meter selected.")
+
+        self._run(work, done, "Oscillograph settings")
+
+    def _wave_start(self, scheduled: bool) -> None:
+        usable = {ip: i for ip, i in self._wave_info.items() if "error" not in i and i["channels"]}
+        if not usable:
+            self.wave_status.setText("Read settings first (and tick at least one available channel).")
+            return
+        try:
+            self.policy().check(1)
+        except safety.SafetyError as exc:
+            QtWidgets.QMessageBox.warning(self, "Waveform", "{0}\nSet the access level to T1 or higher.".format(exc))
+            return
+        every_s = self.wave_every.value() * 60.0 if scheduled else 0.0
+        count = self.wave_count.value() if scheduled else 1
+        text = ("Capture {0} on {1} meter(s): {2}\n\nEach capture sends N13 commands (tier 1): trigger, one "
+                "channel select per channel, release.\nRecording to {3}").format(
+            "{0} times every {1} min".format(count, self.wave_every.value()) if scheduled else "once now",
+            len(usable), ", ".join(usable), self.wave_out.text())
+        if QtWidgets.QMessageBox.question(self, "Confirm waveform capture", text) != \
+                QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        password = os.environ.get(safety.ENV_PASSWORD)
+        if password is None:
+            text, ok = QtWidgets.QInputDialog.getText(self, "Unit password", "Unit password (all meters):",
+                                                      QtWidgets.QLineEdit.EchoMode.Password)
+            if not ok:
+                return
+            password = text
+        try:
+            pw = safety.validate_password(password)
+        except safety.SafetyError as exc:
+            QtWidgets.QMessageBox.warning(self, "Waveform", str(exc))
+            return
+        policy = self.policy()
+        out_path = self.wave_out.text()
+        capture_no = int(self.wave_capture_combo.currentText())
+        times = waveform.schedule_times(None, every_s or 1.0, count)
+        self._wave_stop.clear()
+        self.wave_stop_btn.setEnabled(True)
+        self.wave_now_btn.setEnabled(False)
+        self.wave_sched_btn.setEnabled(False)
+        lock = threading.Lock()
+
+        def on_block(ip: str, fs: float, quantity: str, ch: int, pts: List[int], block: int, n: int, k: float) -> None:
+            self._bridge.done.emit(self._wave_block, (ip, fs, quantity, ch, list(pts), block, n, k))
+
+        def one(ip: str) -> None:
+            i = usable[ip]
+            st = i["settings"]
+            try:
+                with self._wave_factory(ip) as meter:
+                    cap = waveform.capture(
+                        meter, policy, pw, i["channels"], st, capture_no=capture_no,
+                        on_block=lambda ch, pts, b, n: on_block(
+                            ip, st["fs_hz"], st["channels"][ch], ch, pts, b, n,
+                            waveform.scale_factor(st["channels"][ch], st)),
+                        should_stop=self._wave_stop.is_set)
+                with lock:
+                    tag = waveform.append_vszh5(out_path, cap)
+                logger.info("Waveform %s %s recorded (%s) -> %s", ip, tag,
+                            ", ".join("{0} {1} pts".format(n, len(c["counts"])) for n, c in cap.channels.items()),
+                            out_path)
+            except Exception as exc:                               # noqa: BLE001 - per meter
+                logger.error("Waveform %s: %s", ip, exc)
+
+        def worker() -> None:
+            import datetime as _dt
+            try:
+                for when in times:
+                    while not self._wave_stop.is_set() and _dt.datetime.now() < when:
+                        self._wave_stop.wait(min(1.0, (when - _dt.datetime.now()).total_seconds()))
+                    if self._wave_stop.is_set():
+                        break
+                    threads = [threading.Thread(target=one, args=(ip,), daemon=True) for ip in usable]
+                    for t in threads:
+                        t.start()
+                    for t in threads:
+                        t.join()
+            finally:
+                self._bridge.done.emit(self._wave_finished, None)
+
+        self._wave_thread = threading.Thread(target=worker, name="ABAdmin-waveform", daemon=True)
+        self._wave_thread.start()
+        self.wave_status.setText("Capturing ... (Stop / Abort releases the hold at once)")
+
+    def _wave_block(self, payload: tuple) -> None:
+        """GUI thread: redraw one channel as its blocks arrive."""
+        ip, fs, quantity, ch, pts, block, n, k = payload
+        self.wave_status.setText("{0} {1}: block {2}/{3}".format(ip, waveform.CHANNELS.get(ch, ch), block, n))
+        if self._pg is None:
+            return
+        import numpy as np
+        key = (ip, ch)
+        plot = self.wave_pv if quantity.startswith("V") else self.wave_pa
+        if key not in self._wave_curves:
+            colours = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2"]
+            pen = self._pg.mkPen(colours[len(self._wave_curves) % len(colours)], width=1.5)
+            self._wave_curves[key] = plot.plot([], [], pen=pen, name="{0} {1}".format(ip, quantity))
+        y = np.asarray(pts, dtype=float) * k
+        self._wave_curves[key].setData(np.arange(len(y)) / float(fs or 1.0), y)
+
+    def _wave_stop_now(self) -> None:
+        self._wave_stop.set()
+        self.wave_status.setText("Stopping - the running capture releases its hold ...")
+
+    def _wave_finished(self, _result: Any) -> None:
+        self.wave_stop_btn.setEnabled(False)
+        self.wave_now_btn.setEnabled(True)
+        self.wave_sched_btn.setEnabled(True)
+        self.wave_status.setText("Done. Recording: {0}".format(self.wave_out.text()))
+
     def _build_audit_tab(self) -> QtWidgets.QWidget:
         tab = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(tab)
@@ -519,6 +890,8 @@ class AdminWindow(QtWidgets.QMainWindow):
         if app is not None:
             app.setStyleSheet(DARK_STYLE if dark else LIGHT_STYLE)
         self._act_theme.setText("Switch to &Light Theme" if dark else "Switch to &Dark Theme")
+        if getattr(self, "_pg", None) is not None:                 # 0.2.0: live plot follows the theme
+            self.wave_plot.setBackground("#1e1e2e" if dark else "w")
 
     # -------------------------------------------------------------------------
     # %%% Client and background execution

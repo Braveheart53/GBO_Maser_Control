@@ -2,10 +2,11 @@
 
 Allen‑Bradley (Rockwell 1403) site power‑meter poller, data logger, GUI and
 Prometheus exporter for NRAO / Green Bank Observatory site infrastructure
-monitoring. **Release 1.7.0 (2026‑10‑27)** — Python 3.12 primary target (Linux and Windows).
+monitoring. **Release 1.8.0 (2026‑12‑04)** — Python 3.12 primary target, Python 3.7 supported (Linux and Windows).
 
-The toolset polls AB power meters over HTTP (each meter strictly one page at a
-time, meters in parallel), parses the 11 HTML table pages, keeps a columnar
+The toolset reads AB power meters — since 1.8.0 by default through **read‑only CSPv4 data‑table reads**
+(TCP 2222, full float precision, ~1.5× faster), otherwise over HTTP (each meter strictly one page at a
+time, meters in parallel) — into the same 11 tables, keeps a columnar
 time series in memory, and writes any combination of CSV, Markdown, **native
 Veusz `.vszh5` (appended in place)**, FITS and XLSX — or serves the live values
 to Prometheus. The GUI shows **interactive plots** (pyqtgraph): one tab per
@@ -16,6 +17,7 @@ meter, crosshair read‑out, zoom and pan while the data update. A full manual (
 
 ## Contents
 
+- [What changed in 1.8.0](#what-changed-in-180)
 - [What changed in 1.7.0](#what-changed-in-170)
 - [What changed in 1.6.5](#what-changed-in-165)
 - [What changed in 1.6.4](#what-changed-in-164)
@@ -45,6 +47,46 @@ meter, crosshair read‑out, zoom and pan while the data update. A full manual (
 - [Change log](#change-log)
 
 ---
+
+## What changed in 1.8.0
+
+**Read‑only CSP data source.** The 11 tables can now come straight from the meter's data tables over
+CSPv4 (TCP 2222) instead of the web pages. The new package [`ab_meter_reader/`](ab_meter_reader/) is
+**read‑only by construction**:
+
+* it contains no write builder at all;
+* its transport refuses every frame except typed reads (CMD 0x0F / FNC 0xA2), echo and diagnostic
+  status *before* a byte is sent;
+* `tests/test_reader_readonly.py` proves both points.
+
+All write commands stay in the separate `AB_Admin_Module`.
+
+| Setting | Values | Default |
+|---|---|---|
+| `DATA_SOURCE` / env `AB_DATA_SOURCE` / `--data-source` | `csp`, `web`, `shadow` | **`csp`** |
+| `CSP_PORT`, `CSP_TIMEOUT_SEC`, `CSP_INTERVAL_SEC` | TCP port, timeout (s), request pacing (s) | 2222, 5.0, 0.1 |
+| `CSP_FALLBACK_TO_WEB` | 1 = a failed CSP page is read from the web page in the same poll | 1 |
+| `CSP_MAP_PATH` | web row → table element map | `ab_meter_reader/csp_web_map.json` |
+
+* **`csp`** fills exactly the same dicts as the web pages: same `#N` keys, names, units and Python
+  types. Floats carry full float32 precision instead of the pages' 6 decimals. Each meter gets one
+  CSP session per poll and whole‑table reads (one reply per table).
+* **`web`** is the 1.7.x behaviour.
+* **`shadow`** stores the web pages, reads the CSP values alongside, and appends every row's verdict
+  (`same` / `live` / `DIFFERENT` / `missing`) to `logs/shadow_<date>.csv`. Use it to verify a new
+  meter or firmware before switching.
+* **Speed**, from `ab_admin_cli.py bench`, 10 cycles, 2026‑12‑03:
+  * .51: 0.97 s CSP vs 1.49 s web;
+  * .54: 1.02 s CSP vs 1.58 s web;
+  * 0 CSP errors, against 4 web errors and one 17.8 s web cycle.
+* **Prometheus exporter, dashboard JSON and `prometheus.yml` are unchanged.** The exporter calls
+  `poll_all_devices()` and inherits `AB_DATA_SOURCE`.
+* **Map verification on real meters** (read only):
+  `python -m ab_meter_reader.tools.verify_map --ips 10.16.130.51,10.16.130.54 --cycles 3`.
+  The packaged map comes from the 2026‑12‑03 websnap. Card firmware FRN 202 numbers and labels rows
+  its own way; for example, page 5 shifts the demand labels by one. The map reproduces exactly what
+  the web shows.
+* **IP list:** 1.7.1 lists all five site meters (.50 – .54).
 
 ## What changed in 1.7.0
 
@@ -193,7 +235,8 @@ Veusz output is now written natively with `vszh5_writer.py` (h5py) — the
 
 | File | Version | Role |
 |---|---|---|
-| `ab_power_meter_monitor.py` | **1.7.0** | Poller, store, persistence engine, RAM flush, GUI, CLI |
+| `ab_power_meter_monitor.py` | **1.8.0** | Poller, store, persistence engine, RAM flush, GUI, CLI |
+| `ab_meter_reader/` | **0.0.1** | Read‑only CSPv4 data‑table reader (default data source) |
 | `ab_live_plots.py` | **0.1.0** | Interactive GUI plots (pyqtgraph): one tab per meter, crosshair, legend column, zoom/pan while updating |
 | `vszh5_writer.py` | **0.0.19** | Native Veusz `.vszh5` writer + in‑place appender (h5py) |
 | `ab_prometheus_exporter.py` | **0.2.0** | Prometheus exporter (uses the monitor as a library): continuous or single run, pull / Pushgateway / JSON, writes no files |
@@ -756,6 +799,8 @@ sudo userdel abmeter; sudo rm -rf /opt/abmeter        # optional
 
 | Component | Version | Change |
 |---|---|---|
+| monitor | 1.8.0 | Read‑only CSP data source (`DATA_SOURCE` csp / web / shadow, default csp), `ab_meter_reader` 0.0.1 (frame guard, no write builder), shadow log, `tests/test_reader_readonly.py`, `tests/test_csp_source.py`; all tests pass on 3.7.12. |
+| monitor | 1.7.1 | `IP_LIST` and the installer / Windows / systemd examples list all five site meters. |
 | monitoring docs | 0.0.3 | 2026‑11‑28: dashboard JSON is now the per‑meter build (repo `e622f0f`); documented that the builder skips meters that do not answer, that the exporter's `--ips` decides what is shown, the five site meters, a Prometheus checklist and the 127.0.0.x (emulator data) clean‑up. No code change. |
 | monitor | 1.7.0 | Interactive pyqtgraph plots (`ab_live_plots.py` 0.1.0): tab per meter, plot per unit, crosshair + legend column, zoom/pan while updating, identity line, gaps, fallback to pictures; `preview_groups()`, `meter_identity()`, `reported_ips` in the poll status. |
 | requirements | 1.7.0 | + pyqtgraph; Python 3.7: PySide6 6.2.4 + pyqtgraph 0.12.4. |

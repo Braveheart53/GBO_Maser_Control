@@ -1,0 +1,22 @@
+# =============================================================================
+#  ab-clocksync.service - AB Power Meter Admin 0.3.0 clock sync (oneshot)
+#  W. W. Wallace, NRAO/GBO, 2026-12-04.  Started by ab-clocksync.timer.
+#
+#  The host must follow NTP (chronyc tracking).  The unit password lives in
+#  /etc/ab_admin/clocksync.env (root:abmeter, mode 0640):
+#        AB_ADMIN_PASSWORD=****
+#  Install:  cp ab-clocksync.* /etc/systemd/system/ && systemctl daemon-reload
+#            systemctl enable --now ab-clocksync.timer
+#  Logs:     journalctl -u ab-clocksync ; ~abmeter/.ab_admin/clocksync.jsonl
+# =============================================================================
+[Unit]
+Description=AB power meter clock sync (sets meters off by more than 2 s)
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+User=abmeter
+EnvironmentFile=/etc/ab_admin/clocksync.env
+WorkingDirectory=/opt/ab_power_meter/AB_Admin_Module
+ExecStart=/opt/ab_power_meter/env/bin/python ab_admin_cli.py --tier 1 clocksync --ips site --threshold 2 --clock local --execute --unattended

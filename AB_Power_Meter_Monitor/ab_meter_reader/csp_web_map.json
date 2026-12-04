@@ -1,0 +1,2254 @@
+{
+ "format": 1,
+ "source": "websnap of 10.16.130.51 at 2026-12-03T17:23:43-05:00",
+ "verified": false,
+ "note": "default map; verify with ab_meter_reader.tools.verify_map on real meters",
+ "tables": {
+  "N11": {
+   "file": 11,
+   "type": "N",
+   "elements": 44
+  },
+  "N12": {
+   "file": 12,
+   "type": "N",
+   "elements": 30
+  },
+  "F14": {
+   "file": 14,
+   "type": "F",
+   "elements": 29
+  },
+  "F15": {
+   "file": 15,
+   "type": "F",
+   "elements": 29
+  },
+  "N16": {
+   "file": 16,
+   "type": "N",
+   "elements": 45
+  },
+  "F17": {
+   "file": 17,
+   "type": "F",
+   "elements": 23
+  },
+  "N30": {
+   "file": 30,
+   "type": "N",
+   "elements": 39
+  },
+  "F19": {
+   "file": 19,
+   "type": "F",
+   "elements": 32
+  },
+  "F20": {
+   "file": 20,
+   "type": "F",
+   "elements": 34
+  },
+  "N21": {
+   "file": 21,
+   "type": "N",
+   "elements": 24
+  }
+ },
+ "pages": {
+  "0": {
+   "table": "N11",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Voltage Mode",
+     "codec": "int",
+     "element": 1,
+     "type": "int"
+    },
+    {
+     "index": "2",
+     "name": "Present Unit Password",
+     "codec": "mask",
+     "element": 2,
+     "type": "text"
+    },
+    {
+     "index": "3",
+     "name": "New Password",
+     "codec": "mask",
+     "element": 3,
+     "type": "text"
+    },
+    {
+     "index": "4",
+     "name": "Voltage Scale-PT Primary",
+     "codec": "me",
+     "element": 4,
+     "type": "float"
+    },
+    {
+     "index": "5",
+     "name": "Voltage Scale-PT Secondary",
+     "codec": "int",
+     "element": 6,
+     "type": "int"
+    },
+    {
+     "index": "6",
+     "name": "Current Scale-CT Primary",
+     "codec": "me",
+     "element": 7,
+     "type": "float"
+    },
+    {
+     "index": "7",
+     "name": "Current Scale-CT Secondary",
+     "codec": "int",
+     "element": 9,
+     "type": "int"
+    },
+    {
+     "index": "8",
+     "name": "Analog Input Scale-PT Primary",
+     "codec": "me",
+     "element": 10,
+     "type": "float"
+    },
+    {
+     "index": "9",
+     "name": "Analog Input Scale-PT Secondary",
+     "codec": "int",
+     "element": 12,
+     "type": "int"
+    },
+    {
+     "index": "10",
+     "name": "I4 Neutral Current Scale-CT Primary",
+     "codec": "me",
+     "element": 13,
+     "type": "float"
+    },
+    {
+     "index": "11",
+     "name": "I4 Neutral Current Scale-CT Secondary",
+     "codec": "int",
+     "element": 15,
+     "type": "int"
+    },
+    {
+     "index": "12",
+     "name": "Demand Period Length",
+     "codec": "int",
+     "element": 16,
+     "type": "int"
+    },
+    {
+     "index": "13",
+     "name": "Number Of Demand Periods",
+     "codec": "int",
+     "element": 17,
+     "type": "int"
+    },
+    {
+     "index": "15",
+     "name": "Snapshot Interval-Hours",
+     "codec": "int",
+     "element": 19,
+     "type": "int"
+    },
+    {
+     "index": "16",
+     "name": "Snapshot Interval-Minutes",
+     "codec": "int",
+     "element": 20,
+     "type": "int"
+    },
+    {
+     "index": "17",
+     "name": "Snapshot Interval-Seconds",
+     "codec": "int",
+     "element": 21,
+     "type": "int"
+    },
+    {
+     "index": "18",
+     "name": "Snapshot Buffer Type",
+     "codec": "int",
+     "element": 22,
+     "type": "int"
+    },
+    {
+     "index": "24",
+     "name": "Output Pulse Relay #",
+     "codec": "int",
+     "element": 28,
+     "type": "int"
+    },
+    {
+     "index": "25",
+     "name": "Output Pulse Parameter",
+     "codec": "int",
+     "element": 29,
+     "type": "int"
+    },
+    {
+     "index": "26",
+     "name": "Output Pulse Increment",
+     "codec": "int",
+     "element": 30,
+     "type": "int"
+    },
+    {
+     "index": "27",
+     "name": "Output Pulse Width (ms)",
+     "codec": "int",
+     "element": 31,
+     "type": "int"
+    },
+    {
+     "index": "28",
+     "name": "CH A 12 Cycle Oscillograph",
+     "codec": "int",
+     "element": 32,
+     "type": "int"
+    },
+    {
+     "index": "29",
+     "name": "CH B 12 Cycle Oscillograph",
+     "codec": "int",
+     "element": 33,
+     "type": "int"
+    },
+    {
+     "index": "30",
+     "name": "Oscillography Type",
+     "codec": "int",
+     "element": 34,
+     "type": "int"
+    },
+    {
+     "index": "31",
+     "name": "Number of Pretrigger Cycles",
+     "codec": "int",
+     "element": 35,
+     "type": "int"
+    },
+    {
+     "index": "32",
+     "name": "IEEE 519 Max. Short Circuit Current",
+     "codec": "me",
+     "element": 36,
+     "type": "float"
+    },
+    {
+     "index": "33",
+     "name": "IEEE 519 Max. Demand/Load Current",
+     "codec": "me",
+     "element": 38,
+     "type": "float"
+    },
+    {
+     "index": "34",
+     "name": "Save Status Changes To Event Log",
+     "codec": "int",
+     "element": 40,
+     "type": "int"
+    },
+    {
+     "index": "35",
+     "name": "Vaux Voltage Mode",
+     "codec": "int",
+     "element": 41,
+     "type": "int"
+    },
+    {
+     "index": "36",
+     "name": "Filter Mode",
+     "codec": "int",
+     "element": 42,
+     "type": "int"
+    },
+    {
+     "index": "37",
+     "name": "Enable Min_Max Log",
+     "codec": "int",
+     "element": 43,
+     "type": "int"
+    }
+   ]
+  },
+  "1": {
+   "table": "N12",
+   "rows": [
+    {
+     "index": "1",
+     "name": "IP Address Byte a",
+     "codec": "int",
+     "element": 1,
+     "type": "int"
+    },
+    {
+     "index": "2",
+     "name": "IP Address Byte b",
+     "codec": "int",
+     "element": 2,
+     "type": "int"
+    },
+    {
+     "index": "3",
+     "name": "IP Address Byte c",
+     "codec": "int",
+     "element": 3,
+     "type": "int"
+    },
+    {
+     "index": "4",
+     "name": "IP Address Byte d",
+     "codec": "int",
+     "element": 4,
+     "type": "int"
+    },
+    {
+     "index": "5",
+     "name": "Gateway IP Address Byte a",
+     "codec": "int",
+     "element": 5,
+     "type": "int"
+    },
+    {
+     "index": "6",
+     "name": "Gateway IP Address Byte b",
+     "codec": "int",
+     "element": 6,
+     "type": "int"
+    },
+    {
+     "index": "7",
+     "name": "Gateway IP Address Byte c",
+     "codec": "int",
+     "element": 7,
+     "type": "int"
+    },
+    {
+     "index": "8",
+     "name": "Gateway IP Address Byte d",
+     "codec": "int",
+     "element": 8,
+     "type": "int"
+    },
+    {
+     "index": "9",
+     "name": "Subnet Mask Byte a",
+     "codec": "int",
+     "element": 9,
+     "type": "int"
+    },
+    {
+     "index": "10",
+     "name": "Subnet Mask Byte b",
+     "codec": "int",
+     "element": 10,
+     "type": "int"
+    },
+    {
+     "index": "11",
+     "name": "Subnet Mask Byte c",
+     "codec": "int",
+     "element": 11,
+     "type": "int"
+    },
+    {
+     "index": "12",
+     "name": "Subnet Mask Byte d",
+     "codec": "int",
+     "element": 12,
+     "type": "int"
+    },
+    {
+     "index": "13",
+     "name": "Physical Ethernet Port",
+     "codec": "int",
+     "element": 13,
+     "type": "int"
+    },
+    {
+     "index": "14",
+     "name": "CSP Keep Alive Interval",
+     "codec": "int",
+     "element": 14,
+     "type": "int"
+    },
+    {
+     "index": "21",
+     "name": "Present Unit Password",
+     "codec": "mask",
+     "element": 21,
+     "type": "text"
+    }
+   ]
+  },
+  "2": {
+   "table": "F14",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "3",
+     "name": "L1 Current",
+     "codec": "float",
+     "element": 5,
+     "type": "float",
+     "manual_param": "4.2",
+     "manual_name": "L1 Current"
+    },
+    {
+     "index": "4",
+     "name": "L2 Current",
+     "codec": "float",
+     "element": 6,
+     "type": "float",
+     "manual_param": "4.3",
+     "manual_name": "L2 Current"
+    },
+    {
+     "index": "5",
+     "name": "L3 Current",
+     "codec": "float",
+     "element": 7,
+     "type": "float",
+     "manual_param": "4.4",
+     "manual_name": "L3 Current"
+    },
+    {
+     "index": "6",
+     "name": "L4(Neutral) Current",
+     "codec": "float",
+     "element": 8,
+     "type": "float",
+     "manual_param": "4.5",
+     "manual_name": "L4 (Neutral) Current"
+    },
+    {
+     "index": "7",
+     "name": "3 Phase Average Current",
+     "codec": "float",
+     "element": 9,
+     "type": "float",
+     "manual_param": "4.6",
+     "manual_name": "3-Phase Average Current"
+    },
+    {
+     "index": "8",
+     "name": "Pos. Seq. Current",
+     "codec": "float",
+     "element": 10,
+     "type": "float",
+     "manual_param": "4.7",
+     "manual_name": "Positive Sequence Current"
+    },
+    {
+     "index": "9",
+     "name": "Neg. Seq. Current",
+     "codec": "float",
+     "element": 11,
+     "type": "float",
+     "manual_param": "4.8",
+     "manual_name": "Negative Sequence Current"
+    },
+    {
+     "index": "10",
+     "name": "Current Unbalanced",
+     "codec": "float",
+     "element": 12,
+     "type": "float",
+     "manual_param": "4.9",
+     "manual_name": "Percent Current Unbalance"
+    },
+    {
+     "index": "11",
+     "name": "L1-L2 Voltage",
+     "codec": "float",
+     "element": 13,
+     "type": "float",
+     "manual_param": "4.10",
+     "manual_name": "L1 to L2 Voltage"
+    },
+    {
+     "index": "12",
+     "name": "L2-L3 Voltage",
+     "codec": "float",
+     "element": 14,
+     "type": "float",
+     "manual_param": "4.11",
+     "manual_name": "L2 to L3 Voltage"
+    },
+    {
+     "index": "13",
+     "name": "L3-L1 Voltage",
+     "codec": "float",
+     "element": 15,
+     "type": "float",
+     "manual_param": "4.12",
+     "manual_name": "L3 to L1 Voltage"
+    },
+    {
+     "index": "14",
+     "name": "AUX Voltage",
+     "codec": "float",
+     "element": 16,
+     "type": "float",
+     "manual_param": "4.13",
+     "manual_name": "AUX Voltage"
+    },
+    {
+     "index": "15",
+     "name": "3 Phase Average Voltage L-L",
+     "codec": "float",
+     "element": 17,
+     "type": "float",
+     "manual_param": "4.14",
+     "manual_name": "3-Phase Average Voltage (L-L)"
+    },
+    {
+     "index": "16",
+     "name": "Pos. Seq. Voltage",
+     "codec": "float",
+     "element": 18,
+     "type": "float",
+     "manual_param": "4.15",
+     "manual_name": "Positive Sequence Voltage"
+    },
+    {
+     "index": "17",
+     "name": "Neg. Seq. Voltage",
+     "codec": "float",
+     "element": 19,
+     "type": "float",
+     "manual_param": "4.16",
+     "manual_name": "Negative Sequence Voltage"
+    },
+    {
+     "index": "18",
+     "name": "Voltage Unbalanced",
+     "codec": "float",
+     "element": 20,
+     "type": "float",
+     "manual_param": "4.17",
+     "manual_name": "Percent Voltage Unbalance"
+    },
+    {
+     "index": "19",
+     "name": "L1-N Voltage",
+     "codec": "float",
+     "element": 21,
+     "type": "float",
+     "manual_param": "4.18",
+     "manual_name": "L1-N Voltage"
+    },
+    {
+     "index": "20",
+     "name": "L2-N Voltage",
+     "codec": "float",
+     "element": 22,
+     "type": "float",
+     "manual_param": "4.19",
+     "manual_name": "L2-N Voltage"
+    },
+    {
+     "index": "21",
+     "name": "L3-N Voltage",
+     "codec": "float",
+     "element": 23,
+     "type": "float",
+     "manual_param": "4.20",
+     "manual_name": "L3-N Voltage"
+    },
+    {
+     "index": "22",
+     "name": "3 Phase Average Voltage L-N",
+     "codec": "float",
+     "element": 24,
+     "type": "float",
+     "manual_param": "4.21",
+     "manual_name": "3-Phase Average Voltage (L-N)"
+    },
+    {
+     "index": "25",
+     "name": "Last Cycle Frequency",
+     "codec": "float",
+     "element": 26,
+     "type": "float",
+     "manual_param": "4.23",
+     "manual_name": "Last Cycle Frequency"
+    },
+    {
+     "index": "26",
+     "name": "Phase Rotation",
+     "codec": "int",
+     "element": 27,
+     "type": "int",
+     "manual_param": "4.24",
+     "manual_name": "Phase Rotation"
+    }
+   ]
+  },
+  "3": {
+   "table": "F15",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "3",
+     "name": "L1 Real Power",
+     "codec": "float",
+     "element": 5,
+     "type": "float",
+     "manual_param": "5.2",
+     "manual_name": "L1 Real Power"
+    },
+    {
+     "index": "4",
+     "name": "L2 Real Power",
+     "codec": "float",
+     "element": 6,
+     "type": "float",
+     "manual_param": "5.3",
+     "manual_name": "L2 Real Power"
+    },
+    {
+     "index": "5",
+     "name": "L3 Real Power",
+     "codec": "float",
+     "element": 7,
+     "type": "float",
+     "manual_param": "5.4",
+     "manual_name": "L3 Real Power"
+    },
+    {
+     "index": "6",
+     "name": "Total Real Power",
+     "codec": "float",
+     "element": 8,
+     "type": "float",
+     "manual_param": "5.5",
+     "manual_name": "Total Real Power"
+    },
+    {
+     "index": "7",
+     "name": "L1 Reactive Power",
+     "codec": "float",
+     "element": 9,
+     "type": "float",
+     "manual_param": "5.6",
+     "manual_name": "L1 Reactive Power"
+    },
+    {
+     "index": "8",
+     "name": "L2 Reactive Power",
+     "codec": "float",
+     "element": 10,
+     "type": "float",
+     "manual_param": "5.7",
+     "manual_name": "L2 Reactive Power"
+    },
+    {
+     "index": "9",
+     "name": "L3 Reactive Power",
+     "codec": "float",
+     "element": 11,
+     "type": "float",
+     "manual_param": "5.8",
+     "manual_name": "L3 Reactive Power"
+    },
+    {
+     "index": "10",
+     "name": "Total Reactive Power",
+     "codec": "float",
+     "element": 12,
+     "type": "float",
+     "manual_param": "5.9",
+     "manual_name": "Total Reactive Power"
+    },
+    {
+     "index": "11",
+     "name": "L1 Apparent Power",
+     "codec": "float",
+     "element": 13,
+     "type": "float",
+     "manual_param": "5.10",
+     "manual_name": "L1 Apparent Power"
+    },
+    {
+     "index": "12",
+     "name": "L2 Apparent Power",
+     "codec": "float",
+     "element": 14,
+     "type": "float",
+     "manual_param": "5.11",
+     "manual_name": "L2 Apparent Power"
+    },
+    {
+     "index": "13",
+     "name": "L3 Apparent Power",
+     "codec": "float",
+     "element": 15,
+     "type": "float",
+     "manual_param": "5.12",
+     "manual_name": "L3 Apparent Power"
+    },
+    {
+     "index": "14",
+     "name": "Total Apparent Power",
+     "codec": "float",
+     "element": 16,
+     "type": "float",
+     "manual_param": "5.13",
+     "manual_name": "Total Apparent Power"
+    },
+    {
+     "index": "15",
+     "name": "L1 True PF",
+     "codec": "float",
+     "element": 17,
+     "type": "float",
+     "manual_param": "5.14",
+     "manual_name": "L1 True PF"
+    },
+    {
+     "index": "16",
+     "name": "L2 True PF",
+     "codec": "float",
+     "element": 18,
+     "type": "float",
+     "manual_param": "5.15",
+     "manual_name": "L2 True PF"
+    },
+    {
+     "index": "17",
+     "name": "L3 True PF",
+     "codec": "float",
+     "element": 19,
+     "type": "float",
+     "manual_param": "5.16",
+     "manual_name": "L3 True PF"
+    },
+    {
+     "index": "18",
+     "name": "Total True PF",
+     "codec": "float",
+     "element": 20,
+     "type": "float",
+     "manual_param": "5.17",
+     "manual_name": "Total True PF"
+    },
+    {
+     "index": "19",
+     "name": "L1 Displacement PF",
+     "codec": "float",
+     "element": 21,
+     "type": "float",
+     "manual_param": "5.18",
+     "manual_name": "L1 Displacement PF"
+    },
+    {
+     "index": "20",
+     "name": "L2 Displacement PF",
+     "codec": "float",
+     "element": 22,
+     "type": "float",
+     "manual_param": "5.19",
+     "manual_name": "L2 Displacement PF"
+    },
+    {
+     "index": "21",
+     "name": "L3 Displacement PF",
+     "codec": "float",
+     "element": 23,
+     "type": "float",
+     "manual_param": "5.20",
+     "manual_name": "L3 Displacement PF"
+    },
+    {
+     "index": "22",
+     "name": "Total Displacement PF",
+     "codec": "float",
+     "element": 24,
+     "type": "float",
+     "manual_param": "5.21",
+     "manual_name": "Total Displacement PF"
+    },
+    {
+     "index": "23",
+     "name": "L1 Distortion PF",
+     "codec": "float",
+     "element": 25,
+     "type": "float",
+     "manual_param": "5.22",
+     "manual_name": "L1 Distortion PF"
+    },
+    {
+     "index": "24",
+     "name": "L2 Distortion PF",
+     "codec": "float",
+     "element": 26,
+     "type": "float",
+     "manual_param": "5.23",
+     "manual_name": "L2 Distortion PF"
+    },
+    {
+     "index": "25",
+     "name": "L3 Distortion PF",
+     "codec": "float",
+     "element": 27,
+     "type": "float",
+     "manual_param": "5.24",
+     "manual_name": "L3 Distortion PF"
+    },
+    {
+     "index": "26",
+     "name": "Total Distortion PF",
+     "codec": "float",
+     "element": 28,
+     "type": "float",
+     "manual_param": "5.25",
+     "manual_name": "Total Distortion PF"
+    }
+   ]
+  },
+  "4": {
+   "table": "N16",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "3",
+     "name": "KW Hours Forward",
+     "codec": "energy5",
+     "element": 5,
+     "type": "float",
+     "manual_param": "6.2",
+     "manual_name": "kW Hours Forward"
+    },
+    {
+     "index": "4",
+     "name": "KW Hours Reverse",
+     "codec": "energy5",
+     "element": 10,
+     "type": "float",
+     "manual_param": "6.3",
+     "manual_name": "kW Hours Reverse"
+    },
+    {
+     "index": "5",
+     "name": "KW Hours Net",
+     "codec": "energy5",
+     "element": 15,
+     "type": "float",
+     "manual_param": "6.4",
+     "manual_name": "kW Hours Net"
+    },
+    {
+     "index": "6",
+     "name": "KVAR Hours Forward",
+     "codec": "energy5",
+     "element": 20,
+     "type": "float",
+     "manual_param": "6.5",
+     "manual_name": "kVAR Hours Forward"
+    },
+    {
+     "index": "7",
+     "name": "KVAR Hours Reverse",
+     "codec": "energy5",
+     "element": 25,
+     "type": "float",
+     "manual_param": "6.6",
+     "manual_name": "kVAR Hours Reverse"
+    },
+    {
+     "index": "8",
+     "name": "KVAR Hours Net",
+     "codec": "energy5",
+     "element": 30,
+     "type": "float",
+     "manual_param": "6.7",
+     "manual_name": "kVAR Hours Net"
+    }
+   ]
+  },
+  "5": {
+   "table": "F17",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "3",
+     "name": "Demand Current",
+     "codec": "float",
+     "element": 5,
+     "type": "float",
+     "manual_param": "7.2",
+     "manual_name": "Demand Current"
+    },
+    {
+     "index": "4",
+     "name": "Demand Power",
+     "codec": "float",
+     "element": 6,
+     "type": "float",
+     "manual_param": "7.3",
+     "manual_name": "Demand Power"
+    },
+    {
+     "index": "5",
+     "name": "Demand Apparent Power",
+     "codec": "float",
+     "element": 7,
+     "type": "float",
+     "manual_param": "7.4",
+     "manual_name": "Demand Reactive Power"
+    },
+    {
+     "index": "6",
+     "name": "Projected #1 Demand Current",
+     "codec": "float",
+     "element": 8,
+     "type": "float",
+     "manual_param": "7.5",
+     "manual_name": "Demand Apparent Power"
+    },
+    {
+     "index": "7",
+     "name": "Projected #1 Demand Power",
+     "codec": "float",
+     "element": 9,
+     "type": "float",
+     "manual_param": "7.6",
+     "manual_name": "Projected No. 1 Demand Current"
+    },
+    {
+     "index": "8",
+     "name": "Projected #1 Demand Reactive Power",
+     "codec": "float",
+     "element": 10,
+     "type": "float",
+     "manual_param": "7.7",
+     "manual_name": "Projected No. 1 Demand Power"
+    },
+    {
+     "index": "9",
+     "name": "Projected #1 Demand Apparent Power",
+     "codec": "float",
+     "element": 11,
+     "type": "float",
+     "manual_param": "7.8",
+     "manual_name": "Projected No. 1 Demand Reactive Power"
+    },
+    {
+     "index": "10",
+     "name": "Projected #2 Demand Current",
+     "codec": "float",
+     "element": 12,
+     "type": "float",
+     "manual_param": "7.9",
+     "manual_name": "Projected No. 1 Demand Apparent Power"
+    },
+    {
+     "index": "11",
+     "name": "Projected #2 Demand Power",
+     "codec": "float",
+     "element": 13,
+     "type": "float",
+     "manual_param": "7.10",
+     "manual_name": "Projected No. 2 Demand Current"
+    },
+    {
+     "index": "12",
+     "name": "Projected #2 Demand Reactive Power",
+     "codec": "float",
+     "element": 14,
+     "type": "float",
+     "manual_param": "7.11",
+     "manual_name": "Projected No. 2 Demand Power"
+    },
+    {
+     "index": "13",
+     "name": "Projected #2 Demand Apparent Power",
+     "codec": "float",
+     "element": 15,
+     "type": "float",
+     "manual_param": "7.12",
+     "manual_name": "Projected No. 2 Demand Reactive Power"
+    },
+    {
+     "index": "14",
+     "name": "Projected #3 Demand Current",
+     "codec": "float",
+     "element": 16,
+     "type": "float",
+     "manual_param": "7.13",
+     "manual_name": "Projected No. 2 Demand Apparent Power"
+    },
+    {
+     "index": "15",
+     "name": "Projected #3 Demand Power",
+     "codec": "float",
+     "element": 17,
+     "type": "float",
+     "manual_param": "7.14",
+     "manual_name": "Projected No. 3 Demand Current"
+    },
+    {
+     "index": "16",
+     "name": "Projected #3 Demand Reactive Power",
+     "codec": "float",
+     "element": 18,
+     "type": "float",
+     "manual_param": "7.15",
+     "manual_name": "Projected No. 3 Demand Power"
+    },
+    {
+     "index": "17",
+     "name": "Projected #3 Demand Apparent Power",
+     "codec": "float",
+     "element": 19,
+     "type": "float",
+     "manual_param": "7.16",
+     "manual_name": "Projected No. 3 Demand Reactive Power"
+    },
+    {
+     "index": "18",
+     "name": "Elapsed Time",
+     "codec": "float",
+     "element": 20,
+     "type": "float",
+     "manual_param": "7.17",
+     "manual_name": "Projected No. 3 Demand Apparent Power"
+    }
+   ]
+  },
+  "6": {
+   "table": "N30",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "3",
+     "name": "Bulletin Number",
+     "codec": "int",
+     "element": 5,
+     "type": "int",
+     "manual_param": "20.2",
+     "manual_name": "Bulletin Number"
+    },
+    {
+     "index": "4",
+     "name": "MMFRN",
+     "codec": "int",
+     "element": 6,
+     "type": "int",
+     "manual_param": "20.3",
+     "manual_name": "Master Module FRN"
+    },
+    {
+     "index": "5",
+     "name": "Options Bit Field",
+     "codec": "int",
+     "element": 7,
+     "type": "int",
+     "manual_param": "20.4",
+     "manual_name": "Options Bit Field"
+    },
+    {
+     "index": "6",
+     "name": "Overall Status",
+     "codec": "int",
+     "element": 8,
+     "type": "int",
+     "manual_param": "20.5",
+     "manual_name": "Summary Status"
+    },
+    {
+     "index": "7",
+     "name": "MM ROM Status",
+     "codec": "int",
+     "element": 9,
+     "type": "int",
+     "manual_param": "20.6",
+     "manual_name": "Master Module ROM Status"
+    },
+    {
+     "index": "8",
+     "name": "MM RAM Status",
+     "codec": "int",
+     "element": 10,
+     "type": "int",
+     "manual_param": "20.7",
+     "manual_name": "Master Module RAM Status"
+    },
+    {
+     "index": "9",
+     "name": "NV RAM Status",
+     "codec": "int",
+     "element": 11,
+     "type": "int",
+     "manual_param": "20.8",
+     "manual_name": "NV RAM Status"
+    },
+    {
+     "index": "10",
+     "name": "Power Supply Check",
+     "codec": "int",
+     "element": 12,
+     "type": "int",
+     "manual_param": "20.9",
+     "manual_name": "Power Supply Check"
+    },
+    {
+     "index": "11",
+     "name": "Data Acquisition",
+     "codec": "int",
+     "element": 13,
+     "type": "int",
+     "manual_param": "20.10",
+     "manual_name": "Data Acquisition"
+    },
+    {
+     "index": "12",
+     "name": "MM Watchdog Timer",
+     "codec": "int",
+     "element": 14,
+     "type": "int",
+     "manual_param": "20.11",
+     "manual_name": "Master Module Watchdog Timer"
+    },
+    {
+     "index": "13",
+     "name": "Real Time Clock Status",
+     "codec": "int",
+     "element": 15,
+     "type": "int",
+     "manual_param": "20.12",
+     "manual_name": "Real Time Clock Status"
+    },
+    {
+     "index": "16",
+     "name": "Battery Usage",
+     "codec": "int",
+     "element": 18,
+     "type": "int",
+     "manual_param": "20.15",
+     "manual_name": "Battery Usage"
+    },
+    {
+     "index": "17",
+     "name": "SCC Status",
+     "codec": "int",
+     "element": 19,
+     "type": "int",
+     "manual_param": "20.16",
+     "manual_name": "Smart Communication Card Status"
+    },
+    {
+     "index": "19",
+     "name": "SCC Type",
+     "codec": "int",
+     "element": 21,
+     "type": "int",
+     "manual_param": "20.18",
+     "manual_name": "Smart Communication Card Type"
+    },
+    {
+     "index": "20",
+     "name": "SCC FRN",
+     "codec": "int",
+     "element": 22,
+     "type": "int",
+     "manual_param": "20.19",
+     "manual_name": "Smart Communication Card FRN"
+    },
+    {
+     "index": "21",
+     "name": "Number of DMs",
+     "codec": "int",
+     "element": 23,
+     "type": "int",
+     "manual_param": "20.20",
+     "manual_name": "Number of Display Modules"
+    },
+    {
+     "index": "22",
+     "name": "DM Status",
+     "codec": "int",
+     "element": 24,
+     "type": "int",
+     "manual_param": "20.21",
+     "manual_name": "Display Module Status"
+    },
+    {
+     "index": "23",
+     "name": "DM Self Test Results Word 1",
+     "codec": "int",
+     "element": 25,
+     "type": "int",
+     "manual_param": "20.22",
+     "manual_name": "Display Module Self Test Word 1"
+    },
+    {
+     "index": "24",
+     "name": "DM Self Test Results Word 2",
+     "codec": "int",
+     "element": 26,
+     "type": "int",
+     "manual_param": "20.23",
+     "manual_name": "Display Module Self Test Word 2"
+    },
+    {
+     "index": "25",
+     "name": "DM #1 FRN",
+     "codec": "int",
+     "element": 27,
+     "type": "int",
+     "manual_param": "20.24",
+     "manual_name": "Display Module 1 FRN"
+    },
+    {
+     "index": "26",
+     "name": "DM #2 FRN",
+     "codec": "int",
+     "element": 28,
+     "type": "int",
+     "manual_param": "20.25",
+     "manual_name": "Display Module 2 FRN"
+    },
+    {
+     "index": "27",
+     "name": "DM #3 FRN",
+     "codec": "int",
+     "element": 29,
+     "type": "int",
+     "manual_param": "20.26",
+     "manual_name": "Display Module 3 FRN"
+    },
+    {
+     "index": "28",
+     "name": "Aux. Freq.",
+     "codec": "me",
+     "element": 30,
+     "type": "float",
+     "manual_param": "20.27",
+     "manual_name": "Auxiliary Frequency"
+    },
+    {
+     "index": "29",
+     "name": "Fiber Loop Back Test Results",
+     "codec": "int",
+     "element": 32,
+     "type": "int",
+     "manual_param": "20.28",
+     "manual_name": "Fiber Loop Back Test"
+    },
+    {
+     "index": "30",
+     "name": "EEPROM Status",
+     "codec": "int",
+     "element": 33,
+     "type": "int",
+     "manual_param": "20.29",
+     "manual_name": "EEPROM Status"
+    },
+    {
+     "index": "31",
+     "name": "Device ID",
+     "codec": "int",
+     "element": 34,
+     "type": "int",
+     "manual_param": "20.30",
+     "manual_name": "Device ID"
+    },
+    {
+     "index": "32",
+     "name": "General Purpose Status Bits",
+     "codec": "int",
+     "element": 35,
+     "type": "int",
+     "manual_param": "20.31",
+     "manual_name": "General Purpose Status Bits"
+    },
+    {
+     "index": "33",
+     "name": "BT Error Status Word (Block Size ID)",
+     "codec": "int",
+     "element": 36,
+     "type": "int",
+     "manual_param": "20.32",
+     "manual_name": "Block Write Error Block Size ID"
+    },
+    {
+     "index": "34",
+     "name": "BT Error Status Word (Parameter Number)",
+     "codec": "int",
+     "element": 37,
+     "type": "int",
+     "manual_param": "20.33",
+     "manual_name": "Block Write Error Parameter Number"
+    }
+   ]
+  },
+  "7": {
+   "table": "F19",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "4",
+     "name": "L1 Current",
+     "codec": "float",
+     "element": 6,
+     "type": "float",
+     "manual_param": "9.3",
+     "manual_name": "L1 Current"
+    },
+    {
+     "index": "5",
+     "name": "L2 Current",
+     "codec": "float",
+     "element": 7,
+     "type": "float",
+     "manual_param": "9.4",
+     "manual_name": "L2 Current"
+    },
+    {
+     "index": "6",
+     "name": "L3 Current",
+     "codec": "float",
+     "element": 8,
+     "type": "float",
+     "manual_param": "9.5",
+     "manual_name": "L3 Current"
+    },
+    {
+     "index": "7",
+     "name": "L4(Neutral) Current",
+     "codec": "float",
+     "element": 9,
+     "type": "float",
+     "manual_param": "9.6",
+     "manual_name": "L4 (Neutral) Current"
+    },
+    {
+     "index": "8",
+     "name": "3 Phase Average Current",
+     "codec": "float",
+     "element": 10,
+     "type": "float",
+     "manual_param": "9.7",
+     "manual_name": "3-Phase Average Current"
+    },
+    {
+     "index": "9",
+     "name": "Pos. Seq. Current",
+     "codec": "float",
+     "element": 11,
+     "type": "float",
+     "manual_param": "9.8",
+     "manual_name": "Positive Sequence Current"
+    },
+    {
+     "index": "10",
+     "name": "Neg. Seq. Current",
+     "codec": "float",
+     "element": 12,
+     "type": "float",
+     "manual_param": "9.9",
+     "manual_name": "Negative Sequence Current"
+    },
+    {
+     "index": "11",
+     "name": "Current Unbalanced",
+     "codec": "float",
+     "element": 13,
+     "type": "float",
+     "manual_param": "9.10",
+     "manual_name": "Percent Current Unbalance"
+    },
+    {
+     "index": "12",
+     "name": "L1-L2 Voltage",
+     "codec": "float",
+     "element": 14,
+     "type": "float",
+     "manual_param": "9.11",
+     "manual_name": "L1 to L2 Voltage"
+    },
+    {
+     "index": "13",
+     "name": "L2-L3 Voltage",
+     "codec": "float",
+     "element": 15,
+     "type": "float",
+     "manual_param": "9.12",
+     "manual_name": "L2 to L3 Voltage"
+    },
+    {
+     "index": "14",
+     "name": "L3-L1 Voltage",
+     "codec": "float",
+     "element": 16,
+     "type": "float",
+     "manual_param": "9.13",
+     "manual_name": "L3 to L1 Voltage"
+    },
+    {
+     "index": "15",
+     "name": "AUX Voltage",
+     "codec": "float",
+     "element": 17,
+     "type": "float",
+     "manual_param": "9.14",
+     "manual_name": "AUX Voltage"
+    },
+    {
+     "index": "16",
+     "name": "3 Phase Average Voltage L-L",
+     "codec": "float",
+     "element": 18,
+     "type": "float",
+     "manual_param": "9.15",
+     "manual_name": "3-Phase Average Voltage (L-L)"
+    },
+    {
+     "index": "17",
+     "name": "Pos. Seq. Voltage",
+     "codec": "float",
+     "element": 19,
+     "type": "float",
+     "manual_param": "9.16",
+     "manual_name": "Positive Sequence Voltage"
+    },
+    {
+     "index": "18",
+     "name": "Neg. Seq. Voltage",
+     "codec": "float",
+     "element": 20,
+     "type": "float",
+     "manual_param": "9.17",
+     "manual_name": "Negative Sequence Voltage"
+    },
+    {
+     "index": "19",
+     "name": "Voltage Unbalanced",
+     "codec": "float",
+     "element": 21,
+     "type": "float",
+     "manual_param": "9.18",
+     "manual_name": "Percent Voltage Unbalance"
+    },
+    {
+     "index": "20",
+     "name": "L1-N Voltage",
+     "codec": "float",
+     "element": 22,
+     "type": "float",
+     "manual_param": "9.19",
+     "manual_name": "L1-N Voltage"
+    },
+    {
+     "index": "21",
+     "name": "L2-N Voltage",
+     "codec": "float",
+     "element": 23,
+     "type": "float",
+     "manual_param": "9.20",
+     "manual_name": "L2-N Voltage"
+    },
+    {
+     "index": "22",
+     "name": "L3-N Voltage",
+     "codec": "float",
+     "element": 24,
+     "type": "float",
+     "manual_param": "9.21",
+     "manual_name": "L3-N Voltage"
+    },
+    {
+     "index": "23",
+     "name": "3 Phase Average Voltage L-N",
+     "codec": "float",
+     "element": 25,
+     "type": "float",
+     "manual_param": "9.22",
+     "manual_name": "3-Phase Average Voltage (L-N)"
+    },
+    {
+     "index": "26",
+     "name": "Last Cycle Frequency",
+     "codec": "float",
+     "element": 27,
+     "type": "int",
+     "manual_param": "9.24",
+     "manual_name": "Last Cycle Frequency"
+    },
+    {
+     "index": "27",
+     "name": "Phase Rotation",
+     "codec": "int",
+     "element": 28,
+     "type": "int",
+     "manual_param": "9.25",
+     "manual_name": "Phase Rotation"
+    },
+    {
+     "index": "28",
+     "name": "Number Of Snapshot Logs Requested",
+     "codec": "float",
+     "element": 29,
+     "type": "int",
+     "manual_param": "9.26",
+     "manual_name": "Number of Snapshot Logs Requested"
+    },
+    {
+     "index": "29",
+     "name": "Number Of Snapshot Logs Recieved (Counter)",
+     "codec": "float",
+     "element": 30,
+     "type": "int",
+     "manual_param": "9.27",
+     "manual_name": "Number of Snapshot Log Received"
+    },
+    {
+     "index": "30",
+     "name": "Number Of Snapshot Log Being Returned",
+     "codec": "float",
+     "element": 31,
+     "type": "int",
+     "manual_param": "9.28",
+     "manual_name": "Number of Snapshot Log Being Returned"
+    }
+   ]
+  },
+  "8": {
+   "table": "F20",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "4",
+     "name": "L1 Real Power",
+     "codec": "float",
+     "element": 6,
+     "type": "float",
+     "manual_param": "10.3",
+     "manual_name": "L1 Real Power"
+    },
+    {
+     "index": "5",
+     "name": "L2 Real Power",
+     "codec": "float",
+     "element": 7,
+     "type": "float",
+     "manual_param": "10.4",
+     "manual_name": "L2 Real Power"
+    },
+    {
+     "index": "6",
+     "name": "L3 Real Power",
+     "codec": "float",
+     "element": 8,
+     "type": "float",
+     "manual_param": "10.5",
+     "manual_name": "L3 Real Power"
+    },
+    {
+     "index": "7",
+     "name": "Total Real Power",
+     "codec": "float",
+     "element": 9,
+     "type": "float",
+     "manual_param": "10.6",
+     "manual_name": "Total Real Power"
+    },
+    {
+     "index": "8",
+     "name": "L1 Reactive Power",
+     "codec": "float",
+     "element": 10,
+     "type": "float",
+     "manual_param": "10.7",
+     "manual_name": "L1 Reactive Power"
+    },
+    {
+     "index": "9",
+     "name": "L2 Reactive Power",
+     "codec": "float",
+     "element": 11,
+     "type": "float",
+     "manual_param": "10.8",
+     "manual_name": "L2 Reactive Power"
+    },
+    {
+     "index": "10",
+     "name": "L3 Reactive Power",
+     "codec": "float",
+     "element": 12,
+     "type": "float",
+     "manual_param": "10.9",
+     "manual_name": "L3 Reactive Power"
+    },
+    {
+     "index": "11",
+     "name": "Total Reactive Power",
+     "codec": "float",
+     "element": 13,
+     "type": "float",
+     "manual_param": "10.10",
+     "manual_name": "Total Reactive Power"
+    },
+    {
+     "index": "12",
+     "name": "L1 Apparent Power",
+     "codec": "float",
+     "element": 14,
+     "type": "float",
+     "manual_param": "10.11",
+     "manual_name": "L1 Apparent Power"
+    },
+    {
+     "index": "13",
+     "name": "L2 Apparent Power",
+     "codec": "float",
+     "element": 15,
+     "type": "float",
+     "manual_param": "10.12",
+     "manual_name": "L2 Apparent Power"
+    },
+    {
+     "index": "14",
+     "name": "L3 Apparent Power",
+     "codec": "float",
+     "element": 16,
+     "type": "float",
+     "manual_param": "10.13",
+     "manual_name": "L3 Apparent Power"
+    },
+    {
+     "index": "15",
+     "name": "Total Apparent Power",
+     "codec": "float",
+     "element": 17,
+     "type": "float",
+     "manual_param": "10.14",
+     "manual_name": "Total Apparent Power"
+    },
+    {
+     "index": "16",
+     "name": "L1 True PF",
+     "codec": "float",
+     "element": 18,
+     "type": "float",
+     "manual_param": "10.15",
+     "manual_name": "L1 True PF"
+    },
+    {
+     "index": "17",
+     "name": "L2 True PF",
+     "codec": "float",
+     "element": 19,
+     "type": "float",
+     "manual_param": "10.16",
+     "manual_name": "L2 True PF"
+    },
+    {
+     "index": "18",
+     "name": "L3 True PF",
+     "codec": "float",
+     "element": 20,
+     "type": "float",
+     "manual_param": "10.17",
+     "manual_name": "L3 True PF"
+    },
+    {
+     "index": "19",
+     "name": "Total True PF",
+     "codec": "float",
+     "element": 21,
+     "type": "float",
+     "manual_param": "10.18",
+     "manual_name": "Total True PF"
+    },
+    {
+     "index": "20",
+     "name": "L1 Displacement PF",
+     "codec": "float",
+     "element": 22,
+     "type": "float",
+     "manual_param": "10.19",
+     "manual_name": "L1 Displacement PF"
+    },
+    {
+     "index": "21",
+     "name": "L2 Displacement PF",
+     "codec": "float",
+     "element": 23,
+     "type": "float",
+     "manual_param": "10.20",
+     "manual_name": "L2 Displacement PF"
+    },
+    {
+     "index": "22",
+     "name": "L3 Displacement PF",
+     "codec": "float",
+     "element": 24,
+     "type": "float",
+     "manual_param": "10.21",
+     "manual_name": "L3 Displacement PF"
+    },
+    {
+     "index": "23",
+     "name": "Total Displacement PF",
+     "codec": "float",
+     "element": 25,
+     "type": "float",
+     "manual_param": "10.22",
+     "manual_name": "Total Displacement PF"
+    },
+    {
+     "index": "24",
+     "name": "L1 Distortion PF",
+     "codec": "float",
+     "element": 26,
+     "type": "float",
+     "manual_param": "10.23",
+     "manual_name": "L1 Distortion PF"
+    },
+    {
+     "index": "25",
+     "name": "L2 Distortion PF",
+     "codec": "float",
+     "element": 27,
+     "type": "float",
+     "manual_param": "10.24",
+     "manual_name": "L2 Distortion PF"
+    },
+    {
+     "index": "26",
+     "name": "L3 Distortion PF",
+     "codec": "float",
+     "element": 28,
+     "type": "float",
+     "manual_param": "10.25",
+     "manual_name": "L3 Distortion PF"
+    },
+    {
+     "index": "27",
+     "name": "Total Distortion PF",
+     "codec": "float",
+     "element": 29,
+     "type": "float",
+     "manual_param": "10.26",
+     "manual_name": "Total Distortion PF"
+    },
+    {
+     "index": "28",
+     "name": "Number Of Snapshot Logs Requested",
+     "codec": "float",
+     "element": 30,
+     "type": "int",
+     "manual_param": "10.27",
+     "manual_name": "Number of Snapshot Logs Requested"
+    },
+    {
+     "index": "29",
+     "name": "Number Of Snapshot Logs Recieved (Counter)",
+     "codec": "float",
+     "element": 31,
+     "type": "int",
+     "manual_param": "10.28",
+     "manual_name": "Number of Snapshot Log Received"
+    },
+    {
+     "index": "30",
+     "name": "Number Of Snapshot Log Being Returned",
+     "codec": "float",
+     "element": 32,
+     "type": "int",
+     "manual_param": "10.29",
+     "manual_name": "Number of Snapshot Log Being Returned"
+    },
+    {
+     "index": "31",
+     "name": "Internal Identifier",
+     "codec": "float",
+     "element": 33,
+     "type": "int",
+     "manual_param": "10.30",
+     "manual_name": "Internal Identifier"
+    }
+   ]
+  },
+  "9": {
+   "table": "N21",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "3",
+     "name": "Date of MIN",
+     "codec": "date",
+     "element": 5,
+     "type": "text"
+    },
+    {
+     "index": "4",
+     "name": "Time of MIN",
+     "codec": "time",
+     "element": 5,
+     "type": "text"
+    },
+    {
+     "index": "5",
+     "name": "MIN Value For Parameter",
+     "codec": "me",
+     "element": 9,
+     "type": "float",
+     "manual_param": "11.3",
+     "manual_name": "MIN Value"
+    },
+    {
+     "index": "6",
+     "name": "Date of MAX",
+     "codec": "date",
+     "element": 11,
+     "type": "text"
+    },
+    {
+     "index": "7",
+     "name": "Time of MAX",
+     "codec": "time",
+     "element": 11,
+     "type": "text"
+    },
+    {
+     "index": "8",
+     "name": "MAX Value For Parameter",
+     "codec": "me",
+     "element": 15,
+     "type": "float",
+     "manual_param": "11.5",
+     "manual_name": "MAX Value"
+    },
+    {
+     "index": "9",
+     "name": "Number Of MIN_MAX Logs Requested",
+     "codec": "int",
+     "element": 17,
+     "type": "int",
+     "manual_param": "11.6",
+     "manual_name": "Number of Min Max Logs Requested"
+    },
+    {
+     "index": "10",
+     "name": "Number Of MIN_MAX Logs Recieved (Counter)",
+     "codec": "int",
+     "element": 18,
+     "type": "int",
+     "manual_param": "11.7",
+     "manual_name": "Number of Min Max Log Received"
+    },
+    {
+     "index": "11",
+     "name": "Number Of MIN_MAX Log Being Returned",
+     "codec": "int",
+     "element": 19,
+     "type": "int",
+     "manual_param": "11.8",
+     "manual_name": "Number of Min Max Log Being Returned"
+    },
+    {
+     "index": "12",
+     "name": "Internal Identifier",
+     "codec": "int",
+     "element": 20,
+     "type": "int"
+    }
+   ]
+  },
+  "10": {
+   "table": "N30",
+   "rows": [
+    {
+     "index": "1",
+     "name": "Date",
+     "codec": "date",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "2",
+     "name": "Time",
+     "codec": "time",
+     "element": 1,
+     "type": "text"
+    },
+    {
+     "index": "3",
+     "name": "Bulletin Number",
+     "codec": "int",
+     "element": 5,
+     "type": "int",
+     "manual_param": "20.2",
+     "manual_name": "Bulletin Number"
+    },
+    {
+     "index": "4",
+     "name": "MMFRN",
+     "codec": "int",
+     "element": 6,
+     "type": "int",
+     "manual_param": "20.3",
+     "manual_name": "Master Module FRN"
+    },
+    {
+     "index": "5",
+     "name": "Options Bit Field",
+     "codec": "int",
+     "element": 7,
+     "type": "int",
+     "manual_param": "20.4",
+     "manual_name": "Options Bit Field"
+    },
+    {
+     "index": "6",
+     "name": "Overall Status",
+     "codec": "int",
+     "element": 8,
+     "type": "int",
+     "manual_param": "20.5",
+     "manual_name": "Summary Status"
+    },
+    {
+     "index": "7",
+     "name": "MM ROM Status",
+     "codec": "int",
+     "element": 9,
+     "type": "int",
+     "manual_param": "20.6",
+     "manual_name": "Master Module ROM Status"
+    },
+    {
+     "index": "8",
+     "name": "MM RAM Status",
+     "codec": "int",
+     "element": 10,
+     "type": "int",
+     "manual_param": "20.7",
+     "manual_name": "Master Module RAM Status"
+    },
+    {
+     "index": "9",
+     "name": "NV RAM Status",
+     "codec": "int",
+     "element": 11,
+     "type": "int",
+     "manual_param": "20.8",
+     "manual_name": "NV RAM Status"
+    },
+    {
+     "index": "10",
+     "name": "Power Supply Check",
+     "codec": "int",
+     "element": 12,
+     "type": "int",
+     "manual_param": "20.9",
+     "manual_name": "Power Supply Check"
+    },
+    {
+     "index": "11",
+     "name": "Data Acquisition",
+     "codec": "int",
+     "element": 13,
+     "type": "int",
+     "manual_param": "20.10",
+     "manual_name": "Data Acquisition"
+    },
+    {
+     "index": "12",
+     "name": "MM Watchdog Timer",
+     "codec": "int",
+     "element": 14,
+     "type": "int",
+     "manual_param": "20.11",
+     "manual_name": "Master Module Watchdog Timer"
+    },
+    {
+     "index": "13",
+     "name": "Real Time Clock Status",
+     "codec": "int",
+     "element": 15,
+     "type": "int",
+     "manual_param": "20.12",
+     "manual_name": "Real Time Clock Status"
+    },
+    {
+     "index": "16",
+     "name": "Battery Usage",
+     "codec": "int",
+     "element": 18,
+     "type": "int",
+     "manual_param": "20.15",
+     "manual_name": "Battery Usage"
+    },
+    {
+     "index": "17",
+     "name": "SCC Status",
+     "codec": "int",
+     "element": 19,
+     "type": "int",
+     "manual_param": "20.16",
+     "manual_name": "Smart Communication Card Status"
+    },
+    {
+     "index": "19",
+     "name": "SCC Type",
+     "codec": "int",
+     "element": 21,
+     "type": "int",
+     "manual_param": "20.18",
+     "manual_name": "Smart Communication Card Type"
+    },
+    {
+     "index": "20",
+     "name": "SCC FRN",
+     "codec": "int",
+     "element": 22,
+     "type": "int",
+     "manual_param": "20.19",
+     "manual_name": "Smart Communication Card FRN"
+    },
+    {
+     "index": "21",
+     "name": "Number of DMs",
+     "codec": "int",
+     "element": 23,
+     "type": "int",
+     "manual_param": "20.20",
+     "manual_name": "Number of Display Modules"
+    },
+    {
+     "index": "22",
+     "name": "DM Status",
+     "codec": "int",
+     "element": 24,
+     "type": "int",
+     "manual_param": "20.21",
+     "manual_name": "Display Module Status"
+    },
+    {
+     "index": "23",
+     "name": "DM Self Test Results Word 1",
+     "codec": "int",
+     "element": 25,
+     "type": "int",
+     "manual_param": "20.22",
+     "manual_name": "Display Module Self Test Word 1"
+    },
+    {
+     "index": "24",
+     "name": "DM Self Test Results Word 2",
+     "codec": "int",
+     "element": 26,
+     "type": "int",
+     "manual_param": "20.23",
+     "manual_name": "Display Module Self Test Word 2"
+    },
+    {
+     "index": "25",
+     "name": "DM #1 FRN",
+     "codec": "int",
+     "element": 27,
+     "type": "int",
+     "manual_param": "20.24",
+     "manual_name": "Display Module 1 FRN"
+    },
+    {
+     "index": "26",
+     "name": "DM #2 FRN",
+     "codec": "int",
+     "element": 28,
+     "type": "int",
+     "manual_param": "20.25",
+     "manual_name": "Display Module 2 FRN"
+    },
+    {
+     "index": "27",
+     "name": "DM #3 FRN",
+     "codec": "int",
+     "element": 29,
+     "type": "int",
+     "manual_param": "20.26",
+     "manual_name": "Display Module 3 FRN"
+    },
+    {
+     "index": "28",
+     "name": "Aux. Freq.",
+     "codec": "me",
+     "element": 30,
+     "type": "float",
+     "manual_param": "20.27",
+     "manual_name": "Auxiliary Frequency"
+    },
+    {
+     "index": "29",
+     "name": "Fiber Loop Back Test Results",
+     "codec": "int",
+     "element": 32,
+     "type": "int",
+     "manual_param": "20.28",
+     "manual_name": "Fiber Loop Back Test"
+    },
+    {
+     "index": "30",
+     "name": "EEPROM Status",
+     "codec": "int",
+     "element": 33,
+     "type": "int",
+     "manual_param": "20.29",
+     "manual_name": "EEPROM Status"
+    },
+    {
+     "index": "31",
+     "name": "Device ID",
+     "codec": "int",
+     "element": 34,
+     "type": "int",
+     "manual_param": "20.30",
+     "manual_name": "Device ID"
+    },
+    {
+     "index": "32",
+     "name": "General Purpose Status Bits",
+     "codec": "int",
+     "element": 35,
+     "type": "int",
+     "manual_param": "20.31",
+     "manual_name": "General Purpose Status Bits"
+    },
+    {
+     "index": "33",
+     "name": "BT Error Status Word (Block Size ID)",
+     "codec": "int",
+     "element": 36,
+     "type": "int",
+     "manual_param": "20.32",
+     "manual_name": "Block Write Error Block Size ID"
+    },
+    {
+     "index": "34",
+     "name": "BT Error Status Word (Parameter Number)",
+     "codec": "int",
+     "element": 37,
+     "type": "int",
+     "manual_param": "20.33",
+     "manual_name": "Block Write Error Parameter Number"
+    }
+   ]
+  }
+ }
+}

@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter CSP/PCCC Emulator (test fixture)
  Filename       : tests/ab_csp_emulator.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.0.4 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -59,6 +59,9 @@ REVISION HISTORY
 0.0.1  2026-12-03  First version.
 0.0.2  2026-12-03  Web header block (MAC etc.) on every page, ignore_offset mode,
                    writes_seen counter (read-only tools must leave it at 0).
+0.0.3  2026-12-03  Header block only on the index page "/", as on the real card.
+0.0.4  2026-12-04  Oscillograph model: trigger / ready bit / channel select / N29
+                   blocks advancing per read / release (Tables B.29, B.30).
 ===============================================================================
 """
 
@@ -106,6 +109,7 @@ class MeterModel:
         self.rng = random.Random(seed)
         self.t0 = time.time()
         self.clock_offset = 0.0                    # set_time moves the meter clock
+        self.osc = {"ready": False, "channel": None, "block": 0, "chrono": 0, "stamp": None}
         self.energy_kwh = 1_234_567.0
         self.energy_kvarh = 223_344.0
         self.harmonic_channel = 1
@@ -270,7 +274,44 @@ class MeterModel:
                 data[table.password_element - 1] = -1
             if table.key == "N11":
                 data[2] = -1
+            if table.key == "N30" and self.osc["ready"]:
+                data[34] = int(data[34]) | 1                # GP status bit 0: capture #1 ready
+            if table.key == "N29":
+                data = self._osc_block()
             return data[first - 1:first - 1 + count]
+
+    def _osc_block(self) -> List[Any]:
+        """Next 48-point block of the selected channel (advances, like the meter)."""
+        import math as _m
+        out = [0] * 63
+        if not self.osc["ready"] or not self.osc["channel"]:
+            return out
+        otype = int(self.t["N11"][25])
+        if otype == 0:
+            count, fs = 432, 36 * 60.0
+            actual = {8: int(self.t["N11"][31]), 9: int(self.t["N11"][32])}.get(self.osc["channel"], 1)
+        else:
+            count = {1: 3036, 2: 1518, 3: 3036, 4: 1518, 5: 3036, 6: 1518}.get(otype, 3036)
+            fs = {1: 10800.0, 2: 10800.0, 3: 5400.0, 4: 5400.0, 5: 2700.0, 6: 2700.0}[otype]
+            actual = (self.osc["channel"] - 1) % 10 + 1
+        n_blocks = (count + 47) // 48
+        self.osc["block"] += 1
+        if self.osc["block"] > n_blocks:                       # continue with the next channel
+            self.osc["channel"] += 1
+            self.osc["block"] = 1
+        block = self.osc["block"]
+        phase = {1: 0, 2: 0, 3: -120, 4: -120, 5: 120, 6: 120, 7: 0}.get(actual, 0)
+        amp = 3561 if actual in (1, 3, 5) else 1200            # ~120 V and ~1.5 A secondary peaks
+        if actual in (2, 4, 6):
+            phase -= 30                                         # 30 deg lagging current
+        stamp = codec.encode_timestamp(self.osc["stamp"].replace(microsecond=0))
+        out[0:4] = stamp
+        out[4], out[5], out[6], out[7], out[8] = self.osc["channel"], count, self.osc["chrono"], block, actual
+        for i in range(48):
+            n = (block - 1) * 48 + i
+            if n < count:
+                out[9 + i] = int(round(amp * _m.sin(2 * _m.pi * 60.0 * n / fs + _m.radians(phase))))
+        return out
 
     def _reject(self, table: Table, param_index: int) -> None:
         """Report a refused block write in N30 elements 36/37 (state unchanged)."""
@@ -346,6 +387,16 @@ class MeterModel:
         if w2 & (1 << 8):
             self.selected_setpoint = int(v[16])
             self.events_applied.append("select_setpoint_{0}".format(self.selected_setpoint))
+        # 0.0.4: oscillograph model (Tables B.29 / B.30)
+        if w1 & (1 << 4):
+            self.osc.update(ready=True, stamp=self.now(), chrono=self.osc["chrono"] + 1, channel=None, block=0)
+            self.events_applied.append("trigger_osc_1")
+        if w1 & (1 << 3):
+            self.osc.update(ready=False, channel=None, block=0)
+            self.events_applied.append("clear_osc_hold_1")
+        if w2 & (1 << 1):
+            self.osc.update(channel=int(v[3]), block=0)
+            self.events_applied.append("osc_channel_{0}".format(int(v[3])))
 
 
 # %% ===========================================================================
@@ -457,6 +508,17 @@ _WEB_RENAME = {"L1 to L2 Voltage": "L1-L2 Voltage", "L2 to L3 Voltage": "L2-L3 V
                "Negative Sequence Voltage": "Neg. Seq. Voltage", "3-Phase Average Current": "3 Phase Average Current"}
 
 
+def _index_page(model: MeterModel) -> bytes:
+    """Index page "/": the header block with the Ethernet (MAC) address (0.0.3: as on the real card)."""
+    return ("<html><body><h1>Powermonitor II</h1><h3>IP address: {0}</h3><table>"
+            "<tr><td>Ethernet Address</td><td>{1}</td></tr>"
+            "<tr><td>Gateway IP address</td><td>10.16.130.1</td></tr>"
+            "<tr><td>IP Netmask</td><td>255.255.255.0</td></tr><tr><td>Ethernet Port</td><td>UTP</td></tr>"
+            "<tr><td>Keep Alive Interval</td><td>30 seconds</td></tr>"
+            "<tr><td>Inactivity Timeout</td><td>30 minutes</td></tr></table></body></html>").format(
+                getattr(model, "ip", "127.0.0.1"), getattr(model, "mac", "0000BC0806FF")).encode()
+
+
 def _web_page(model: MeterModel, page: int) -> bytes:
     """HTML page 0 ... 10 built from the model (only 2, 3 carry data)."""
     from ab_admin.client import MeterAdminClient
@@ -469,14 +531,7 @@ def _web_page(model: MeterModel, page: int) -> bytes:
             if val.field.kind in ("float", "enum"):
                 rows.append("<tr><td>{0}</td><td>{1}</td><td>{2}</td></tr>".format(
                     i, _WEB_RENAME.get(val.field.name, val.field.name), "{0:.2f}".format(float(val.value))))
-    header = ("<h1>Powermonitor II</h1><h3>IP address: {0}</h3><table>"
-              "<tr><td>Ethernet Address</td><td>{1}</td></tr>"
-              "<tr><td>Gateway IP address</td><td>10.16.130.1</td></tr>"
-              "<tr><td>IP Netmask</td><td>255.255.255.0</td></tr><tr><td>Ethernet Port</td><td>UTP</td></tr>"
-              "<tr><td>Keep Alive Interval</td><td>30 seconds</td></tr>"
-              "<tr><td>Inactivity Timeout</td><td>30 minutes</td></tr></table>").format(
-                  getattr(model, "ip", "127.0.0.1"), getattr(model, "mac", "0000BC0806FF"))
-    html = (header + "<table><tr><th>#</th><th>Parameter Name</th><th>Value</th></tr>" + "".join(rows) +
+    html = ("<table><tr><th>#</th><th>Parameter Name</th><th>Value</th></tr>" + "".join(rows) +
             "</table></body></html>")
     return ("<html><body>" + html).encode()
 
@@ -484,11 +539,12 @@ def _web_page(model: MeterModel, page: int) -> bytes:
 class _WebHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         try:
-            page = int(self.path.strip("/") or 0)
+            page = int(self.path.strip("/")) if self.path.strip("/") else None
         except ValueError:
             self.send_error(404)
             return
-        body = _web_page(self.server.model, page)  # type: ignore[attr-defined]
+        model = self.server.model  # type: ignore[attr-defined]
+        body = _index_page(model) if page is None else _web_page(model, page)
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))

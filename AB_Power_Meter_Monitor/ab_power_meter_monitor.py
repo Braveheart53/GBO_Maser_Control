@@ -10,13 +10,13 @@
 ===============================================================================
  Title          : AB Power Meter Monitor (NRAO / GBO site infrastructure)
  Filename       : ab_power_meter_monitor.py
- Version        : 1.7.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 1.8.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Phone          : +1 (304) 456-2216
  Created        : 2026-05 (first internal release; see git history)
- Modified       : 2026-12-03
+ Modified       : 2026-12-04
  Language       : Python 3.12 (primary, tested); 3.8 - 3.11 supported.
                   The source stays at the Python 3.7 language level, so a
                   3.7.11 host still runs it with requirements-py37.txt pins.
@@ -360,6 +360,17 @@ REVISION HISTORY
                    change: an unreachable meter already costs one page
                    (SKIP_PAGES_WHEN_UNREACHABLE, 1.6.3). The Grafana JSON
                    and prometheus.yml carry no meter IPs and are unchanged.
+1.8.0  2026-12-04  Read-only CSP data source (plan v0.0.5 Phase 1). DATA_SOURCE
+                   "csp" (default) reads the 11 tables over CSPv4 (TCP 2222)
+                   through ab_meter_reader - a package with no write builder
+                   whose transport refuses everything but reads/echo/diag -
+                   and fills the SAME table dicts (keys, names, units, types)
+                   with full float32 values; bench 2026-12-03: 0.97 s vs
+                   1.49 s per meter. A failed CSP page falls back to the web
+                   page in the same poll. "web" = 1.7.x behaviour; "shadow"
+                   stores the web pages and logs every row comparison to
+                   logs/shadow_<date>.csv. AB_DATA_SOURCE / --data-source.
+                   Exporter, Grafana JSON and prometheus.yml unchanged.
 ===============================================================================
 """
 
@@ -399,6 +410,16 @@ import requests                         # HTTP client (one keep-alive Session pe
 from bs4 import BeautifulSoup           # HTML parsing; libxml2 underneath via "lxml"
 
 # --- third party, optional (each feature degrades gracefully without it) ---------
+# 1.8.0: read-only CSP data-table reader (ab_meter_reader/, same folder). It
+# holds NO write builder and its transport refuses every frame but reads, echo
+# and diagnostic status. Without it the monitor reads the web pages (1.7 way).
+try:
+    import ab_meter_reader as _abr
+    from ab_meter_reader.compare import compare_rows as _compare_rows
+except ImportError:                     # pragma: no cover - web pages only
+    _abr = None
+    _compare_rows = None
+
 try:
     import psutil                       # RAM / RSS figures for the flush triggers
 except ImportError:                     # pragma: no cover - reported in the GUI/log
@@ -427,7 +448,7 @@ try:
 except ImportError:                     # pragma: no cover - GUI previews skipped
     matplotlib = None
 
-__version__ = "1.7.1"                   # Semantic Versioning 2.0.0
+__version__ = "1.8.0"                   # Semantic Versioning 2.0.0
 __author__ = "William W. Wallace"
 __email__ = "wwallace@nrao.edu"
 __license__ = "GPL-3.0-or-later"
@@ -566,6 +587,26 @@ IP_LIST: List[str] = [               # 1.7.1: all five site meters (.51/.54 conn
 # URL of one table page. {ip} and {page} are substituted. Change only for a
 # proxy / port forward / test emulator, e.g. "http://{ip}:8080/{page}".
 METER_URL_TEMPLATE = "http://{ip}/{page}"
+
+# %% Data source (1.8.0) ----------------------------------------------------------------
+# Where the 11 tables come from. Environment variable AB_DATA_SOURCE or the
+# command-line option --data-source override it (the Prometheus exporter
+# inherits the environment variable, so it needs no change):
+#   "csp"    read-only CSPv4 data-table reads (TCP 2222) - full float32
+#            precision, ~1.5x faster than the pages (bench 2026-12-03: 0.97 s
+#            vs 1.49 s per meter); a page whose CSP read fails falls back to
+#            the web page in the same poll (CSP_FALLBACK_TO_WEB).
+#   "web"    the web pages, exactly as 1.7.x.
+#   "shadow" the web pages are stored; the CSP values are read alongside and
+#            every row is compared into logs/shadow_<date>.csv (verification).
+# The table dicts, names, units and the exporter metrics are the same in all
+# modes; only the float values carry more digits with "csp".
+DATA_SOURCE = os.environ.get("AB_DATA_SOURCE", "csp").strip().lower() or "csp"
+CSP_PORT = 2222                  # CSPv4 TCP port of the 1403-NENET card
+CSP_TIMEOUT_SEC = 5.0            # connect and reply timeout of one CSP request (s)
+CSP_INTERVAL_SEC = 0.1           # pacing between CSP requests (s); 0.1 measured safe
+CSP_FALLBACK_TO_WEB = 1          # 1 = a failed CSP page is read from the web page instead
+CSP_MAP_PATH = ""                # "" = ab_meter_reader/csp_web_map.json
 
 # %% Polling / timing --------------------------------------------------------------------
 SAMPLE_PERIOD_SEC = 30           # seconds between the starts of successive polls
@@ -1084,6 +1125,92 @@ def parse_html_table(html: Optional[str], table_name: str, ip: str, page: int) -
 
 
 # %% ===========================================================================
+#    CSP SOURCE (1.8.0): data-table rows -> the same table dict as a web page
+# =============================================================================
+_CSP_READERS: Dict[str, Any] = {}
+_CSP_LOCK = threading.Lock()
+_SHADOW_LOCK = threading.Lock()
+
+
+def data_source() -> str:
+    """Effective data source: 'csp', 'web' or 'shadow' ('web' when the reader is missing)."""
+    mode = str(DATA_SOURCE).strip().lower()
+    if mode not in ("csp", "web", "shadow"):
+        logger.warning("DATA_SOURCE %r unknown - using 'web'.", DATA_SOURCE)
+        return "web"
+    if mode != "web" and _abr is None:
+        return "web"
+    return mode
+
+
+def _csp_reader(ip: str) -> Any:
+    """The read-only MeterReader of one meter (created once, reconnected every poll)."""
+    with _CSP_LOCK:
+        reader = _CSP_READERS.get(ip)
+        if reader is None:
+            reader = _abr.MeterReader(ip, CSP_PORT, timeout=CSP_TIMEOUT_SEC, connect_timeout=CSP_TIMEOUT_SEC,
+                                      min_interval_s=CSP_INTERVAL_SEC, map_path=CSP_MAP_PATH or None)
+            _CSP_READERS[ip] = reader
+        return reader
+
+
+def close_csp_readers() -> None:
+    """Close every CSP session (exit, configuration change)."""
+    with _CSP_LOCK:
+        for reader in _CSP_READERS.values():
+            try:
+                reader.close()
+            except Exception:                   # noqa: BLE001 - closing only
+                pass
+        _CSP_READERS.clear()
+
+
+atexit.register(close_csp_readers)
+
+
+def rows_to_table(rows: Sequence[Tuple[str, str, Any]], table_name: str, ip: str, page: int) -> Dict[str, Any]:
+    """CSP rows -> the dict parse_html_table() builds from the same page (same keys/types)."""
+    now = _utc_now()
+    result: Dict[str, Any] = {"_meta": {"table_name": table_name, "source_ip": ip, "page_index": page,
+                                        "fetch_utc": _utc_iso_z(now), "fetch_epoch": now.timestamp()}}
+    for idx_text, param_name, value in rows:
+        key = f"#{idx_text}"
+        result[key] = param_name
+        result[f"{key}_value"] = value
+        result[f"{key}_unit"] = infer_unit(param_name)
+    return result
+
+
+def _web_row_texts(html: str) -> List[Tuple[str, str, str]]:
+    """(index, name, raw text) of a page - for the shadow comparison (no type conversion)."""
+    rows = []
+    for tr in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", html):
+        cells = [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"(?is)<t[dh][^>]*>(.*?)</t[dh]>", tr)]
+        if len(cells) >= 3 and cells[0].isdigit():
+            rows.append((cells[0], cells[1], cells[2]))
+    return rows
+
+
+def _shadow_log(ip: str, page: int, tname: str, rows: List[Dict[str, Any]]) -> None:
+    """Append the shadow comparison of one page to logs/shadow_<YYYYMMDD>.csv."""
+    path = os.path.join(LOG_DIR, "shadow_{0}.csv".format(datetime.datetime.now().strftime("%Y%m%d")))
+    try:
+        with _SHADOW_LOCK:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            new = not os.path.exists(path)
+            with open(path, "a", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                if new:
+                    w.writerow(["utc", "ip", "page", "table", "index", "name", "web_text", "csp_value", "verdict"])
+                stamp = _utc_iso_z()
+                for r in rows:
+                    w.writerow([stamp, ip, page, tname, r["index"], r["name"], r.get("web"), repr(r.get("csp")),
+                                r["verdict"]])
+    except OSError as exc:
+        logger.warning("shadow log %s: %s", path, exc)
+
+
+# %% ===========================================================================
 #    POLLING: one thread per meter, pages strictly serial per meter
 # =============================================================================
 def poll_all_devices(
@@ -1146,13 +1273,45 @@ def poll_all_devices(
     skip_unreachable = bool(SKIP_PAGES_WHEN_UNREACHABLE)    # read at call time
     reported: Dict[str, Optional[str]] = {}                  # ip -> address the meter reports
 
+    mode = data_source()                                     # 1.8.0: read at call time
+
     def _poll_ip(ip: str) -> None:
         """Thread target: every page of one meter, in order, one at a time."""
         unreachable = False
+        reader = None
+        if mode in ("csp", "shadow"):
+            try:
+                reader = _csp_reader(ip)
+                reader.close()                 # fresh session per poll (card drops idle sockets)
+                reader.begin_poll()
+            except Exception as exc:           # noqa: BLE001 - fall back to the pages
+                logger.warning("CSP reader for %s unavailable (%s) - web pages this poll.", ip, exc)
+                reader = None
         with requests.Session() as session:
             for index, (page, tname) in enumerate(ordered_pages):
                 if stop_event is not None and stop_event.is_set():
                     break                      # cancelled: leave the rest unread
+                if mode == "csp" and reader is not None:
+                    # 1.8.0: read-only data-table read; same dict as the page would give.
+                    try:
+                        parsed = rows_to_table(reader.page_rows(page), tname, ip, page)
+                    except Exception as exc:   # noqa: BLE001 - fallback below
+                        logger.warning("CSP %s page %d (%s): %s%s", ip, page, tname, exc,
+                                       " - web pages for the rest of this poll" if CSP_FALLBACK_TO_WEB else "")
+                        reader = None          # do not retry CSP (or wait its timeout) again this poll
+                        if not CSP_FALLBACK_TO_WEB:
+                            parsed = parse_html_table(None, tname, ip, page)
+                            parsed["_meta"]["error"] = "CSP read failed: {0}".format(exc)
+                            with lock:
+                                results[f"{ip}_{tname}"] = parsed
+                            continue
+                    else:
+                        if tname == "Communications_Configuration_Table":
+                            reported[ip] = _check_reported_ip(ip, parsed)     # 1.6.5 identity check
+                        with lock:
+                            results[f"{ip}_{tname}"] = parsed
+                            pages_ok[ip] += 1
+                        continue
                 if unreachable:
                     # 1.6.3: the meter refused / could not be reached on an earlier
                     # page - file the rest as failed without contacting it again.
@@ -1184,6 +1343,12 @@ def poll_all_devices(
                                         "fetch_utc": _utc_iso_z(now),
                                         "fetch_epoch": now.timestamp(), "error": str(exc)}}
                 ok = html is not None and "error" not in parsed.get("_meta", {})
+                if ok and mode == "shadow" and reader is not None and _compare_rows is not None:
+                    try:                       # 1.8.0 shadow: web stored, CSP compared
+                        _shadow_log(ip, page, tname, _compare_rows(_web_row_texts(html), reader.page_rows(page)))
+                    except Exception as exc:   # noqa: BLE001
+                        logger.warning("shadow CSP %s page %d: %s", ip, page, exc)
+                        reader = None
                 html = None                    # drop the page text before the next fetch
                 if ok and tname == "Communications_Configuration_Table":
                     reported[ip] = _check_reported_ip(ip, parsed)     # 1.6.5 identity check
@@ -5275,10 +5440,13 @@ def _parse_cli_and_apply(argv: Optional[Sequence[str]] = None) -> None:
                         help="Output root folder (OUTPUT_BASE_DIR).")
     parser.add_argument("--url-template", type=str, default=None, dest="url_template",
                         help='Page URL template, default "http://{ip}/{page}".')
+    parser.add_argument("--data-source", choices=("csp", "web", "shadow"), default=None, dest="data_source",
+                        help="1.8.0: csp = read-only data-table reads (default), web = web pages, "
+                             "shadow = web pages stored + CSP compared into logs/shadow_*.csv.")
     args = parser.parse_args(argv)
 
     global ENABLE_GUI, HEADLESS_LOOP_COUNT, SAMPLE_PERIOD_SEC, IP_LIST
-    global MEM_RAM_PCT_LIMIT, ENABLE_RAM_FLUSH, OUTPUT_BASE_DIR, METER_URL_TEMPLATE
+    global MEM_RAM_PCT_LIMIT, ENABLE_RAM_FLUSH, OUTPUT_BASE_DIR, METER_URL_TEMPLATE, DATA_SOURCE
     if args.headless:
         ENABLE_GUI = 0
     if args.gui:
@@ -5297,6 +5465,8 @@ def _parse_cli_and_apply(argv: Optional[Sequence[str]] = None) -> None:
         OUTPUT_BASE_DIR = os.path.abspath(args.output_dir)
     if args.url_template:
         METER_URL_TEMPLATE = args.url_template
+    if args.data_source:
+        DATA_SOURCE = args.data_source
 
 
 # %% ===========================================================================

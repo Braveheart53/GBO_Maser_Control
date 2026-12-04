@@ -1,11 +1,11 @@
 ---
 title: AB Power Meter Admin - direct data-table access to the Powermonitor II meters
-version: 0.0.2
+version: 0.3.0
 date: 2026-12-03
 author: William W. Wallace, NRAO/GBO
 ---
 
-# AB Power Meter Admin 0.0.2
+# AB Power Meter Admin 0.3.0
 
 A **separate, higher-access companion** of the AB Power Meter Monitor.  The
 monitor keeps reading the meters' web pages and is **not changed**; this tool
@@ -87,7 +87,7 @@ python ab_admin_cli.py websnap --out websnap           # pages 0-10, HTML + pars
 python ab_admin_cli.py bench --cycles 10 --out bench   # web pages vs. CSP tables
 ```
 
-**`inventory`** reads everything later scripts need, for every meter, automatically.
+**`inventory`** reads everything later scripts need, for every meter, automatically. Since 0.0.3 the MAC comes from the web *index* page `/` (following frames if any); the table pages carry no header. The PT and CT ratios use the page-0 floats (for example 2399.999756 / 120), because the N11 integer table truncates them (2399). Clock skew is shown in days, hours and minutes.
 
 * **MAC address.** It comes from the header that every 1403-NENET web page carries ("Ethernet Address"). If the page cannot be read, the diagnostic reply is searched for Rockwell's OUI `00:00:BC`.
 * **N11 settings:** PT and CT primary/secondary with the resulting ratios, the oscillograph type, the 12-cycle channels A and B, the buffer type, and the pretrigger cycles.
@@ -96,7 +96,7 @@ python ab_admin_cli.py bench --cycles 10 --out bench   # web pages vs. CSP table
 
 The results are merged into `<state dir>/meters.json`. Meters that are not connected yet are listed as "not connected" and picked up on a later run. A MAC that changes for an IP is flagged.
 
-**`offsets`** works out whether the card honours the PCCC element offset. On 10.16.130.51, `probe` scored both element bases equally, which suggests the offset is ignored. If it is, only whole-table reads are correct. Since 0.0.2 the default `--max-bytes` is 236, so every table except F40 (376 B) is read in one reply.
+**`offsets`** (0.0.3: prints an element map — for every single-element read, which whole-table element holds the same value — and a vote: honoured / ignored / base −1 / base +1) works out whether the card honours the PCCC element offset. On 10.16.130.51, `probe` scored both element bases equally, which suggests the offset is ignored. If it is, only whole-table reads are correct. Since 0.0.2 the default `--max-bytes` is 236, so every table except F40 (376 B) is read in one reply.
 
 **`bench`** times two ways of reading each meter:
 
@@ -104,6 +104,103 @@ The results are merged into `<state dir>/meters.json`. Meters that are not conne
 * the CSP way: the 10 matching tables, each as one whole read on an open session.
 
 It writes CSV and JSON (full values, never rounded), plus a `.vszh5` when `vszh5_writer.py` (0.0.32, in this folder) and numpy/h5py are installed. For comparison, the exporter's web poll time reported on 2026-12-03 was 1.578 s for a cycle covering both meters in parallel.
+
+## 3B. Multi-meter write sessions, snapshot and restore (0.1.0)
+
+`set` and `cmd` take `--ips A,B,...`, or `--ips site` for all five meters. A single `--ip` works the same way. Every write session runs these steps:
+
+1. **Read only, all meters in parallel:**
+   * a **snapshot** of N11, N12, N16, N30 and F14 (which holds the meter clock), saved to `<state dir>/sessions/<id>/<ip>.json`;
+   * the **web comparison** (pages 2 and 3 against F14 and F15). A meter that disagrees is *blocked*. `--skip-web-compare` needs a `--reason`, which goes to the audit log;
+   * the plan.
+2. **One confirmation:** type `WRITE n METERS`, or pass `--confirm "WRITE n METERS"`. The password is asked **once**, because all site meters share it.
+3. **Writes**, each verified by read-back and N30 status:
+   * by default one meter after another, stopping at the first failure (`--continue-on-error` keeps going);
+   * `set_time` instead runs as a **parallel burst**, and each meter gets its own "now".
+4. **Session manifest** and audit entry.
+
+```
+python ab_admin_cli.py cmd set_time --ips 10.16.130.51,10.16.130.54                 # dry run
+python ab_admin_cli.py --tier 1 cmd set_time --ips 10.16.130.51,10.16.130.54 --execute
+python ab_admin_cli.py --tier 1 cmd set_time --ips site --clock utc --execute     # UTC instead of local
+python ab_admin_cli.py sessions                                                    # list
+python ab_admin_cli.py --tier 2 restore --undo-last --tables N11 --execute         # undo last session
+python ab_admin_cli.py --tier 2 restore --session <id> --tables N11 --ips 10.16.130.51 --execute
+python ab_admin_cli.py snapshot --ips site                                         # snapshot only
+```
+
+**Restore tiers:**
+
+* **N11** (configuration) is T2.
+* **N12** (IP settings) is T3 only, because a wrong value can drop the network link.
+* **N31** setpoints need a select write for each setpoint, so they are not part of the automatic snapshot.
+* **The clock is never "restored"** to an old time: run `set_time` again instead.
+
+**`wiring`** is read only and is also part of `inventory` and the GUI Meters tab. For each phase it shows P, Q, φ, the quadrant and lead/lag, using the sign conventions of 1403-IN001A Fig. 4.3 and Table 4.5. It rebuilds I+ and I− and tests "one CT reversed".
+
+On 2026-12-03 it flagged **.51: L3 CT reversed** (inverting L3 cuts the I−/I+ ratio from 137 % to 1 %) and found .54 ok. The procedure for the electrician is in `docs/plans/AB_GBT_051_CT_Wiring_Install_Troubleshoot_v0.0.1.pdf`.
+
+## 3C. Waveforms (0.2.0)
+
+The Powermonitor II records **triggered snapshots**, not continuous waveforms. Each capture sends tier-1 N13 commands:
+
+1. trigger;
+2. wait for the ready bit (N30 element 35);
+3. select a channel, then read N29 block by block (48 points per read), for each channel;
+4. **release**. The release always runs, also after an error or Abort.
+
+```
+python ab_admin_cli.py wave --ips 10.16.130.51,10.16.130.54 --channels V1,I1          # dry run: settings
+python ab_admin_cli.py --tier 1 wave --ips 10.16.130.51,10.16.130.54 --channels all --out w.vszh5 --execute
+python ab_admin_cli.py --tier 1 wave --ips site --every 15m --count 8 --start 02:00 --execute
+```
+
+* **Oscillograph type 0**, which both meters used on 2026-12-03:
+  * gives two 12-cycle oscillograms, Ch-A (= V1) and Ch-B (= I1), with 432 points each, so fs = 36 × f_line (about 2.16 kHz);
+  * 7 channels at up to 10.8 kHz need `set N11 oscillograph_type=1` (tier 2, snapshot and undo as above).
+* **Scaling** follows Table B.29: $x = c\,\sqrt{2}\,X_{\max}/4095 \cdot N_{pri}/N_{sec}$.
+* **Output:** each capture is appended to the `.vszh5` session file with:
+  * raw counts and primary V and A;
+  * one page per capture, with a voltage panel and a current panel;
+  * notes holding the meter time, fs and ratios.
+  
+  The file was rendered in real Veusz 4.2.1 (conda-forge) during the tests.
+* **GUI Waveform tab:**
+  * tick boxes for the meters and channels;
+  * *Capture now* or a schedule (every N minutes, count);
+  * **live pyqtgraph build-up** for each 48-point block;
+  * *Stop / Abort*.
+  
+  ![Waveform tab (emulator, type 1, 6 channels)](docs/gui_dark_waveform_tab.png)
+* **Timing:** reads are paced 0.1 s apart. A full type-1 capture of 6 channels takes about 40 s (6 × 64 reads); a type-0 capture of Ch-A and Ch-B takes about 4 s.
+
+**GUI Meters tab** (0.1.0): a read-only inventory of all site meters showing MAC, ratios, oscillograph type, FRN, device ID, clock skew and wiring.
+
+![Meters tab](docs/gui_dark_meters_tab.png)
+
+## 3D. Clock sync from an NTP-synchronised PC (0.3.0)
+
+The Powermonitor II has **no NTP or SNTP client**. The 1403-NENET's only network settings are IP, mask, gateway, port, Keep Alive and Inactivity Timeout, and the clock can be set only from the Display Module or with the N13 *Set Time (DV6)* command (1403-IN005A Table B.7). `clocksync` turns that command into a time service run from a PC that follows NTP: Windows Time (`w32tm /query /status`) or chrony (`chronyc tracking`). For each meter, in parallel:
+
+1. **Measure** (read only). F14 is read in one reply, and the PC reference is the midpoint of the round trip:
+   $\text{skew} = t_{\text{meter}} - \tfrac12\,(t_{\text{send}}+t_{\text{reply}})$.
+2. **Decide.** If $|\text{skew}| \le$ the threshold (default 2 s), **nothing is written**, so there is no event-log entry. A meter that does not answer is reported and skipped.
+3. **Set.** The time written is $T$ = now + 0.3 s, on the meter's 1/100 s grid. The write is sent at $T - \text{RTT}/2$ (tier 1, password, lock, N30 status, audit).
+4. **Verify.** The tool measures again and reports the skew before and after. Every run appends one line per meter to `<state dir>/clocksync.jsonl`.
+
+```
+python ab_admin_cli.py clocksync --ips site                                   # check only
+python ab_admin_cli.py --tier 1 clocksync --ips site --execute                # type SYNC CLOCKS
+python ab_admin_cli.py --tier 1 clocksync --ips site --execute --unattended   # scheduler
+```
+
+* **Scheduled runs** use the templates in `scheduling/`:
+  * `clocksync_task.bat` with the `schtasks` command in its header, for Windows Task Scheduler;
+  * `ab-clocksync.service` and `ab-clocksync.timer` (daily 03:17, `Persistent=true`, password from a mode-0640 `EnvironmentFile`), for RHEL/systemd.
+* **Unattended runs** need `--execute --tier 1 --unattended`, and the password only from `AB_ADMIN_PASSWORD` in the scheduled account's environment.
+* **GUI:** the Meters tab has *Check clocks (read only)* and *Sync clocks now (T1)*, with the threshold and local/UTC.
+* **Expected accuracy:** tens of milliseconds on the site LAN. The CSP round trip measured 0.06–0.14 s. The F14 time stamp belongs to the latest 28–90 ms metering update, which is why the 2 s default threshold avoids needless writes.
+* **Before relying on the clock**, check the battery of .51: its clock read 2022 (1403-IN001A p. 3-2).
 
 ## 4. Command line
 
@@ -223,7 +320,7 @@ Verified 2026-12-03: Python 3.12 (PySide6 6.12.1) and 3.8.20 (PySide6
 6.6.3.1), Qt.py 2.0.7: 31/31 pass on both, including the offscreen GUI test
 and the web compare against the unchanged `ab_power_meter_monitor.py` 1.7.0.
 
-## 9. Known limits (0.0.2)
+## 9. Known limits (0.3.0)
 
 * Not yet run against a real card: CSP details (LSAP control byte, station
   addresses), the element numbering and the largest accepted reply size are
@@ -254,4 +351,8 @@ and the web compare against the unchanged `ab_power_meter_monitor.py` 1.7.0.
 | Version | Date | Change |
 |---|---|---|
 | 0.0.1 | 2026-12-03 | First internal draft: package, CLI, GUI, emulator, 31 offline tests (Python 3.8 and 3.12). |
+| 0.3.0 | 2026-12-04 | `clocksync` (CLI, GUI Meters tab, `scheduling/` templates for Task Scheduler and systemd): read-only measurement, set only meters beyond the threshold, 1/100 s target instant, verify, `--unattended`; 4 tests (50 total). |
+| 0.2.0 | 2026-12-04 | Waveform recorder (`waveform.py`, CLI `wave`, GUI Waveform tab with live pyqtgraph, `.vszh5` sessions); emulator oscillograph model; 46 tests pass on Python 3.7.12 and 3.13. |
+| 0.1.0 | 2026-12-04 | Multi-meter write sessions (`batch.py`): snapshot, web compare first, one confirmation, password once, `set_time` burst `--clock local|utc`, `restore --session/--undo-last`, `snapshot`, `sessions`; `wiring` check; GUI Meters tab; default reply size 236 B. |
+| 0.0.3 | 2026-12-03 | First real-meter run: MAC from the index page, ratios from web floats, skew in d/h/min, `offsets` element map and votes, reply-size test up to 252 B. |
 | 0.0.2 | 2026-12-03 | Phase 0: read-only `inventory` / `offsets` / `websnap` / `bench`; base-tie flag; monitor path search; default `--max-bytes 236`; `environment-admin-py37.yml`; 37 tests pass on Python 3.7.12 (PySide6 6.4.0) and 3.13; vszh5_writer 0.0.32 included. |

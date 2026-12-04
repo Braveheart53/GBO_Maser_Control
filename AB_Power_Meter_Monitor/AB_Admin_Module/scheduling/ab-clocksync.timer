@@ -1,0 +1,12 @@
+# =============================================================================
+#  ab-clocksync.timer - daily at 03:17 local (and at boot if a run was missed)
+# =============================================================================
+[Unit]
+Description=Daily AB power meter clock sync
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

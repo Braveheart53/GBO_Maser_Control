@@ -1,11 +1,31 @@
 ---
 title: HANDOFF - Phase 0 built (admin 0.0.2, monitor 1.7.1 change set)
 date: 2026-12-03
-plan: docs/plans/AB_Reader_Admin_Waveform_Plan_v0.0.3.md (section 0B first)
+plan: docs/plans/AB_Reader_Admin_Waveform_Plan_v0.0.5.md (sections 0D, 0C, 0B first); PF analysis: AB_PF_Wiring_Analysis_2026-12-03.md
 supersedes: HANDOFF_2026-12-03_AB_reader_admin_waveform.md
 ---
 
-# Resume point: Phase 0 is built and waiting for runs on the real meters
+# Resume point: Phase 0 has run on the real meters; admin 0.0.3 fixes the first-run issues
+
+**Status 2026-12-03 evening:** the user ran `inventory`, `offsets`, `websnap` and `bench`. The results are in plan v0.0.4, section 0C.
+
+* CSP is about 1.5x faster than web, with 0 errors, so the monitor 1.8.0 default is CSP.
+* MAC fixed in admin 0.0.3 (index page).
+* `offsets` was inconclusive; 0.0.3 prints an element map.
+
+Next, the user reruns:
+
+```
+python ab_admin_cli.py inventory --ips 10.16.130.51,10.16.130.54
+python ab_admin_cli.py --ip 10.16.130.51 offsets
+python ab_admin_cli.py --ip 10.16.130.54 offsets
+python ab_admin_cli.py --interval 0.02 bench --ips 10.16.130.51,10.16.130.54 --cycles 10 --out bench
+```
+
+Then Phase 1 starts (plan v0.0.5, section 0D).
+
+**PF and wiring (re-read from 1403-IN001A Table 4.5):** a negative PF means lagging; .54 is normal; on .51 the L3 CT is reversed (see `AB_PF_Wiring_Analysis_2026-12-03.md`). A `wiring` check is staged for admin 0.1.0.
+
 
 ## What is saved locally (never on GitHub)
 
@@ -20,6 +40,22 @@ supersedes: HANDOFF_2026-12-03_AB_reader_admin_waveform.md
   * The diff is `monitor_1.7.0_to_1.7.1.diff`.
   * Copy `new\*` over a 1.7.0 tree to get 1.7.1.
   * The Grafana JSON and `prometheus.yml` are unchanged; they need no IPs.
+
+## Standing rule (user, 2026-12-03): full bundle after every update
+
+After every update, build a **7z of the whole AB Power Meter section**, not the whole repo:
+
+1. Start from the GitHub folder `GBO_Maser_Control/AB_Power_Meter_Monitor_1.7.0`, downloaded read-only from the newest commit.
+2. Overlay every local change. That includes the monitor files, `AB_Admin_Module`, and the plans and handoffs in `AB_Admin_Module/docs/plans`.
+3. Add each monitor change as a `patch/00NN-*.diff`, and update `BUNDLE_MANIFEST.txt`.
+4. Regenerate `SHA256SUMS.txt`.
+5. Keep the top folder name as it is on GitHub, so the archive extracts straight over the repo folder.
+6. Save the archive to `C:\Users\wwallace\Claude\Projects\AB Power Meter Monitor\` as `AB_Power_Meter_Monitor_<monitor ver>_admin_<admin ver>_<date>.7z`.
+
+**Never push to GitHub.**
+
+* First bundle: `AB_Power_Meter_Monitor_1.7.1_admin_0.0.2_2026-12-03.7z`. It is built on commit 09b6c3c, where the user had set `IP_LIST` to .51 and .54; 1.7.1 lists all five.
+* Run the admin tools from the bundle or from the Claude folder. The GitHub working copy still has admin 0.0.1 until the user copies the bundle over it.
 
 ## Run next (read-only; from the `AB_Admin_Module` folder)
 
@@ -58,4 +94,4 @@ Once the other meters are connected, `inventory` with no `--ips` checks all five
 
 ## Resume prompt
 
-> Resume the AB Power Meter work from `AB_Admin_Module\docs\plans\HANDOFF_2026-12-03b_phase0_built.md` and plan v0.0.3. Here are the Phase 0 outputs: ... Start Phase 1. Save locally only; never write to GitHub.
+> Resume the AB Power Meter work from `AB_Admin_Module\docs\plans\HANDOFF_2026-12-03b_phase0_built.md` and plan v0.0.5 (section 0D is the Phase 1 work list). Here are the Phase 0 outputs: ... Start Phase 1. Save locally only; never write to GitHub.

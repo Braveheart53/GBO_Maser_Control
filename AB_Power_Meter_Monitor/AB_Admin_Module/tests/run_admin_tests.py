@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Admin - offline tests
  Filename       : tests/run_admin_tests.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.3.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -37,6 +37,11 @@ REVISION HISTORY
 0.0.1  2026-12-03  First version.
 0.0.2  2026-12-03  Phase 0 tests: inventory, offsets (honoured and ignored), base tie,
                    bench, websnap; 37 tests pass on Python 3.7.12 and 3.13.
+0.0.3  2026-12-03  Index-page MAC, 240-byte refusal on the emulator.
+0.1.0  2026-12-04  Sessions (set_time utc/local, set + undo, unreachable blocked), wiring.
+0.2.0  2026-12-04  Waveform: type-0 12-cycle and type-1 captures, scaling, release, vszh5.
+0.3.0  2026-12-04  Clock sync: in-sync not written, dry run, set + verify, UTC, unreachable, policy.
+0.3.1  2026-12-04  Waveform capture lock (second recorder refused), tier checked first.
 ===============================================================================
 """
 
@@ -47,6 +52,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import sys
 import tempfile
@@ -62,13 +68,13 @@ os.environ["AB_ADMIN_HOME"] = tempfile.mkdtemp(prefix="ab_admin_tests_")
 os.environ.pop("AB_ADMIN_ALLOW_CRITICAL", None)
 os.environ.pop("AB_ADMIN_PASSWORD", None)
 
-from ab_admin import codec, commands, compare, diag, pccc, safety  # noqa: E402
+from ab_admin import batch, clocksync, codec, commands, compare, diag, pccc, safety, waveform  # noqa: E402
 from ab_admin.client import MeterAdminClient, read_meters  # noqa: E402
 from ab_admin.schema_pm2 import TABLES, validate_schema  # noqa: E402
 from ab_admin.transport_csp import CspTransport  # noqa: E402
 import ab_csp_emulator as emu  # noqa: E402
 
-__version__ = "0.0.2"
+__version__ = "0.3.1"
 
 
 # %% ===========================================================================
@@ -374,7 +380,7 @@ class TestDiagnostics(EmulatorCase):
         return "http://{ip}:" + str(self.web.server_address[1]) + "/{page}"
 
     def test_web_header_mac(self) -> None:
-        page = diag.http_get(self._url().format(ip="127.0.0.1", page=0))
+        page = diag.http_get(self._url().format(ip="127.0.0.1", page=""))
         head = diag.parse_web_header(page)
         self.assertEqual(head["mac"], "00:00:BC:08:06:FF")
         self.assertEqual(head["gateway"], "10.16.130.1")
@@ -391,6 +397,7 @@ class TestDiagnostics(EmulatorCase):
         self.assertEqual(ok["status"], "ok", ok)
         self.assertEqual(ok["mac"], "00:00:BC:08:06:FF")
         self.assertIn("pt_ratio", ok)
+        self.assertIn("clock_skew_text", ok)
         self.assertIn("oscillograph_type", ok["n11"])
         self.assertIsNotNone(ok["clock_skew_s"])
         self.assertEqual(dead["status"], "not connected")
@@ -402,7 +409,7 @@ class TestDiagnostics(EmulatorCase):
         res = diag.offset_test(self.client(max_bytes=236))
         self.assertTrue(res["offset_honoured"], res)
         self.assertTrue(res["f40_reply_sizes"]["236"].startswith("ok"))
-        self.assertTrue(res["f40_reply_sizes"]["376"].startswith("refused"))
+        self.assertTrue(res["f40_reply_sizes"]["240"].startswith("refused"))   # emulator limit 236
 
     def test_bench_and_websnap(self) -> None:
         out = os.path.join(os.environ["AB_ADMIN_HOME"], "bench")
@@ -436,6 +443,185 @@ class TestOffsetIgnored(EmulatorCase):
 
 
 # %% ===========================================================================
+#    0.1.0 SESSIONS, SNAPSHOT / RESTORE, WIRING
+# =============================================================================
+class TestSessions(EmulatorCase):
+    def factory(self, ip):
+        return MeterAdminClient(ip, self.port, min_interval_s=0.0, timeout=3.0)
+
+    def test_set_time_session_utc(self):
+        planner = batch.planner_command("set_time", clock="utc")
+        prep = batch.prepare(["127.0.0.1"], self.factory, planner, "set_time", web_compare=False)
+        self.assertNotIn("blocked", prep["entries"][0], prep)
+        self.assertTrue(os.path.isfile(prep["entries"][0]["snapshot"]))
+        man = batch.execute(prep, self.factory, safety.SafetyPolicy(1), 1234, planner, parallel=True)
+        self.assertTrue(man["results"]["127.0.0.1"]["ok"], man)
+        utc_offset = (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) -
+                      datetime.datetime.now()).total_seconds()
+        self.assertAlmostEqual(self.model.clock_offset, utc_offset, delta=5)
+        self.assertEqual(batch.confirmation_phrase(prep), "WRITE 1 METER")
+        # back to local time for the other tests
+        local = batch.planner_command("set_time", clock="local")
+        prep2 = batch.prepare(["127.0.0.1"], self.factory, local, "set_time", web_compare=False)
+        batch.execute(prep2, self.factory, safety.SafetyPolicy(1), 1234, local)
+        self.assertAlmostEqual(self.model.clock_offset, 0.0, delta=5)
+
+    def test_set_then_undo(self):
+        before = self.client().read_table("N11").values["demand_period_length"].value
+        planner = batch.planner_set("N11", {"demand_period_length": before + 5})
+        prep = batch.prepare(["127.0.0.1"], self.factory, planner, "set_N11", web_compare=False)
+        man = batch.execute(prep, self.factory, safety.SafetyPolicy(2), 1234, planner)
+        self.assertTrue(man["results"]["127.0.0.1"]["ok"], man)
+        self.assertEqual(self.client().read_table("N11").values["demand_period_length"].value, before + 5)
+        self.assertEqual(batch.last_session_with_writes(), prep["session"])
+        meter = self.client()
+        plans = batch.plan_session_restore(meter, prep["session"], ["N11"])
+        self.assertEqual(len(plans), 1)
+        res = meter.execute(plans[0], safety.SafetyPolicy(2), 1234)
+        self.assertTrue(res.ok, res.message)
+        self.assertEqual(self.client().read_table("N11").values["demand_period_length"].value, before)
+
+    def test_unreachable_meter_is_blocked_not_written(self):
+        planner = batch.planner_command("set_time")
+        dead = lambda ip: MeterAdminClient(ip, 1, timeout=0.5, connect_timeout=0.5)  # noqa: E731
+        prep = batch.prepare(["127.0.0.9"], dead, planner, "set_time", web_compare=False)
+        self.assertIn("blocked", prep["entries"][0])
+        self.assertEqual(batch.confirmation_phrase(prep), "WRITE 0 METERS")
+
+    def test_wiring_check_on_emulator(self):
+        res = diag.wiring_one("127.0.0.1", self.factory)
+        self.assertIn("verdict", res)
+        self.assertEqual(len(res["phases"]), 3)
+
+
+class TestWiringRealData(unittest.TestCase):
+    """Real values of 2026-12-03 (websnap): .51 has the L3 CT reversed, .54 is correct."""
+
+    def test_051_l3_reversed_054_ok(self):
+        f14 = {"l1_current": 53.012157, "l2_current": 51.994579, "l3_current": 42.137554,
+               "percent_current_unbalance": 167.375885, "percent_voltage_unbalance": 0.762463, "phase_rotation": 2}
+        f15 = {"l1_real_power": 27983.49, "l2_real_power": 52585.57, "l3_real_power": -31118.20,
+               "l1_reactive_power": 130730.34, "l2_reactive_power": 120483.15, "l3_reactive_power": -101550.77}
+        res = diag.wiring_check(f14, f15)
+        self.assertIn("L3 CT reversed", res["verdict"])
+        f14b = dict(f14, l1_current=45.47, l2_current=51.09, l3_current=44.37, percent_current_unbalance=9.48)
+        f15b = {"l1_real_power": 94252.8, "l2_real_power": 111556.8, "l3_real_power": 100194.2,
+                "l1_reactive_power": 62407.8, "l2_reactive_power": 60047.5, "l3_reactive_power": 44321.6}
+        self.assertEqual(diag.wiring_check(f14b, f15b)["verdict"], "ok")
+
+
+# %% ===========================================================================
+#    0.2.0 WAVEFORM RECORDER
+# =============================================================================
+class TestWaveform(EmulatorCase):
+    def test_type0_12_cycle_capture_and_release(self):
+        meter = self.client()
+        st = waveform.osc_settings(meter)
+        self.assertEqual(st["oscillograph_type"], 0)
+        self.assertEqual(sorted(st["channels"]), [8, 9])
+        seen = []
+        cap = waveform.capture(meter, safety.SafetyPolicy(1), 1234, [8, 9], st,
+                               on_block=lambda ch, pts, b, n: seen.append((ch, len(pts), b, n)))
+        self.assertEqual(len(cap.channels["ChA"]["counts"]), 432)
+        self.assertEqual(cap.channels["ChA"]["quantity"], "V1")
+        self.assertEqual(cap.channels["ChB"]["quantity"], "I1")
+        self.assertEqual(seen[-1][2], 9)                          # 9 blocks of 48 points
+        self.assertFalse(self.model.osc["ready"], "hold must be released")
+        self.assertIn("clear_osc_hold_1", self.model.events_applied)
+
+    def test_type1_scaling_and_vszh5(self):
+        import numpy as np
+        self.model.t["N11"][25] = 1                               # 10.8 kHz, 1 capture
+        try:
+            meter = self.client()
+            st = waveform.osc_settings(meter)
+            self.assertEqual(st["fs_hz"], 10800.0)
+            cap = waveform.capture(meter, safety.SafetyPolicy(1), 1234, [1, 2], st)
+            v = cap.channels["V1"]
+            self.assertEqual(len(v["counts"]), 3036)
+            expected = 3561 * math.sqrt(2) * 138.0 / 4095.0 * st["ratios"]["pt_primary"] / st["ratios"]["pt_secondary"]
+            self.assertAlmostEqual(float(np.max(v["scaled"])), expected, delta=0.01 * expected)
+            path = os.path.join(os.environ["AB_ADMIN_HOME"], "wave.vszh5")
+            waveform.append_vszh5(path, cap, 1)
+            waveform.append_vszh5(path, cap, 2)
+            sys.path.insert(0, ROOT)
+            import vszh5_writer as vw
+            names = vw.dataset_names(path)
+            self.assertIn("c001_V1", names)
+            self.assertIn("c002_I1_counts", names)
+            self.assertEqual(len(vw.page_names(path)), 2)
+        finally:
+            self.model.t["N11"][25] = 0
+
+    def test_unavailable_channel_refused_before_any_write(self):
+        meter = self.client()
+        before = list(self.model.events_applied)
+        with self.assertRaises(ValueError):
+            waveform.capture(meter, safety.SafetyPolicy(1), 1234, [3])     # V2 needs type >= 1
+        self.assertEqual(self.model.events_applied, before)
+
+    def test_policy_blocks_capture(self):
+        before = list(self.model.events_applied)
+        with self.assertRaises(safety.SafetyError):
+            waveform.capture(self.client(), safety.SafetyPolicy(0), 1234, [8])
+        self.assertEqual(self.model.events_applied, before)          # nothing sent
+
+    def test_second_recorder_on_same_meter_refused(self):
+        with safety.meter_lock("127.0.0.1_osc"):                     # another recorder is busy
+            with self.assertRaises(safety.SafetyError):
+                waveform.capture(self.client(), safety.SafetyPolicy(1), 1234, [8])
+        self.assertFalse(self.model.osc["ready"])
+
+
+# %% ===========================================================================
+#    0.3.0 CLOCK SYNC
+# =============================================================================
+class TestClockSync(EmulatorCase):
+    def factory(self, ip):
+        return MeterAdminClient(ip, self.port, min_interval_s=0.0, timeout=3.0)
+
+    def tearDown(self):
+        self.model.clock_offset = 0.0
+
+    def test_in_sync_meter_is_not_written(self):
+        before = list(self.model.events_applied)
+        res = clocksync.run(["127.0.0.1"], self.factory, safety.SafetyPolicy(1), 1234, execute=True)
+        self.assertEqual(res[0]["action"], "ok (within threshold)", res)
+        self.assertLess(abs(res[0]["before"]["skew_s"]), 2.0)
+        self.assertEqual(self.model.events_applied, before)
+
+    def test_dry_run_then_set(self):
+        self.model.clock_offset = -3600.0 * 9.5                    # like .54 on 2026-12-03
+        dry = clocksync.run(["127.0.0.1"], self.factory, None, None)
+        self.assertEqual(dry[0]["action"], "would set (dry run)")
+        self.assertAlmostEqual(dry[0]["before"]["skew_s"], -34200.0, delta=2.0)
+        self.assertEqual(clocksync.skew_text(dry[0]["before"]["skew_s"])[:6], "-9 h 3")
+        res = clocksync.run(["127.0.0.1"], self.factory, safety.SafetyPolicy(1), 1234, execute=True)
+        self.assertEqual(res[0]["action"], "set", res)
+        self.assertLess(abs(res[0]["after"]["skew_s"]), 2.0)
+        self.assertEqual(clocksync.exit_code(res), 0)
+
+    def test_utc_and_unreachable(self):
+        utc_off = (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) -
+                   datetime.datetime.now()).total_seconds()
+        dead = lambda ip: MeterAdminClient(ip, 1, timeout=0.5, connect_timeout=0.5) if ip != "127.0.0.1" \
+            else self.factory(ip)  # noqa: E731
+        res = clocksync.run(["127.0.0.1", "127.0.0.9"], dead, safety.SafetyPolicy(1), 1234, clock="utc",
+                            execute=True)
+        by = {r["ip"]: r for r in res}
+        self.assertEqual(by["127.0.0.9"]["action"], "not reachable")
+        if abs(utc_off) > 2:                                       # host not on UTC: a set is needed
+            self.assertEqual(by["127.0.0.1"]["action"], "set", by["127.0.0.1"])
+            self.assertAlmostEqual(self.model.clock_offset, utc_off, delta=2.0)
+
+    def test_policy_refuses_write(self):
+        self.model.clock_offset = 100.0
+        with self.assertRaises(safety.SafetyError):
+            with self.factory("127.0.0.1") as meter:
+                clocksync.sync_meter(meter, safety.SafetyPolicy(0), 1234, execute=True)
+
+
+# %% ===========================================================================
 #    GUI SMOKE TEST (offscreen; needs PySide6 + Qt.py)
 # =============================================================================
 class TestGui(EmulatorCase):
@@ -449,6 +635,60 @@ class TestGui(EmulatorCase):
         try:
             window.read_table_blocking("F14")
             self.assertGreater(window.table_widget.rowCount(), 20)
+            rows = diag.inventory(["127.0.0.1"], factory=lambda ip: MeterAdminClient(ip, self.port, timeout=3.0),
+                                  registry=os.path.join(os.environ["AB_ADMIN_HOME"], "gui_meters.json"),
+                                  url_template="http://{ip}:" + str(self.web.server_address[1]) + "/{page}")
+            window._fill_meters(rows)                            # 0.1.0 Meters tab
+            self.assertEqual(window.meters_table.rowCount(), 1)
+            self.assertEqual(window.meters_table.item(0, 2).text(), "00:00:BC:08:06:FF")
+            # 0.3.0 clock check (read only) from the Meters tab
+            from Qt import QtWidgets as _W0
+            import time as _t0
+            got = []
+            saved_info = _W0.QMessageBox.information
+            _W0.QMessageBox.information = staticmethod(lambda *a, **k: got.append(a[2]))
+            try:
+                window.meters_edit.setText("127.0.0.1")
+                window._clock_sync(execute=False)
+                deadline = _t0.time() + 15
+                while not got and _t0.time() < deadline:
+                    _W0.QApplication.processEvents()
+                    _t0.sleep(0.05)
+            finally:
+                _W0.QMessageBox.information = saved_info
+            self.assertTrue(got and "ok (within threshold)" in got[0], got)
+            # 0.2.0 Waveform tab: settings, capture now, live curves, recording
+            from Qt import QtWidgets as _W
+            import time as _t
+            os.environ["AB_ADMIN_PASSWORD"] = "1234"
+            window.tier_combo.setCurrentIndex(window.tier_combo.findData(1))
+            for box in window.wave_meter_boxes.values():
+                box.setChecked(False)
+            window.wave_this_box.setChecked(True)
+            window.wave_out.setText(os.path.join(os.environ["AB_ADMIN_HOME"], "gui_wave.vszh5"))
+            window._wave_settings()
+            deadline = _t.time() + 20
+            while not window._wave_info and _t.time() < deadline:
+                _W.QApplication.processEvents()
+                _t.sleep(0.05)
+            self.assertIn("127.0.0.1", window._wave_info, window._wave_info)
+            saved_q = _W.QMessageBox.question
+            _W.QMessageBox.question = staticmethod(lambda *a, **k: _W.QMessageBox.StandardButton.Yes)
+            try:
+                window._wave_start(scheduled=False)
+                deadline = _t.time() + 30
+                while not window.wave_now_btn.isEnabled() and _t.time() < deadline:
+                    _W.QApplication.processEvents()
+                    _t.sleep(0.05)
+            finally:
+                _W.QApplication.question = saved_q
+                _W.QMessageBox.question = saved_q
+                os.environ.pop("AB_ADMIN_PASSWORD", None)
+            self.assertTrue(window.wave_now_btn.isEnabled(), "capture did not finish")
+            if window._pg is not None:
+                self.assertTrue(window._wave_curves)
+            self.assertTrue(os.path.isfile(window.wave_out.text()))
+            self.assertFalse(self.model.osc["ready"])
             window.apply_theme(True)
             window.apply_theme(False)
             shot = os.path.join(os.environ["AB_ADMIN_HOME"], "gui_smoke.png")
