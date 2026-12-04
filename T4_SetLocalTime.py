@@ -13,6 +13,13 @@ Date: 2026-12-04
     whole-second boundary so the error is the UDP latency (~ms) plus the
     PC clock error.
 
+# %%%% 0.0.2: SETTIME no-answer handled; clock read-back
+Date: 2026-12-04
+    First field run: SETDATE answered, SETTIME timed out at 2 s.
+    Now waits 5 s, prints unexpected datagrams, warns instead of
+    crashing, and reads the newest monitoring record time stamp over
+    FTP for comparison with the PC local time.
+
 # %%%%% Notes
     - The clock is NOT kept through power loss; it is kept through REBOOT
       [1, Sec. 1.1.3]. Re-run after any power cycle.
@@ -51,6 +58,29 @@ def wait_for_next_second():
     return local_now().replace(microsecond=0)
 
 
+def read_back_clock():
+    """Compare the newest monitoring record stamp with the PC local time.
+
+    Records are written periodically, so allow for the record interval:
+    wait for a record logged after the SETTIME command before judging.
+    """
+    print("Waiting 20 s for a new monitoring record...")
+    time.sleep(20.0)
+    try:
+        file_name, stamp = t4.read_module_clock()
+    except Exception as err:                 # read-back is advisory only
+        print(f"Read-back skipped: {err}")
+        print("Check the time on the module web page instead.")
+        return
+    record_time = datetime.datetime.strptime(stamp, "%d/%m/%y %H:%M:%S")
+    pc_time = local_now().replace(tzinfo=None, microsecond=0)
+    age_s = (pc_time - record_time).total_seconds()
+    print(f"Newest record ({file_name}): {stamp}")
+    print(f"PC local now              : {pc_time:%d/%m/%y %H:%M:%S}")
+    print(f"PC minus record = {age_s:+.0f} s "
+          "(small positive = record age; hours = clock not set)")
+
+
 # %% Main
 def main():
     if len(sys.argv) > 1:
@@ -70,12 +100,12 @@ def main():
         time.sleep(seconds_to_midnight + 1.0)
 
     date_cmd = f"SETDATE={local_now():%Y/%m/%d};\r\n"
-    print("Sent", date_cmd.strip(), "->", t4.exchange(date_cmd))
+    t4.send_set_command(date_cmd)
 
     set_time = wait_for_next_second()
     time_cmd = f"SETTIME={set_time:%H:%M:%S};\r\n"
-    print("Sent", time_cmd.strip(), "->", t4.exchange(time_cmd))
-    print("Done. Check the module web page/monitoring record time stamp.")
+    t4.send_set_command(time_cmd)
+    read_back_clock()
     return 0
 
 

@@ -11,3 +11,7 @@ $l = (w32tm /stripchart /computer:sadira.gb.nrao.edu /samples:1 /dataonly)[-1]
 $t, $o = $l -split ',\s*'
 $off = [double]($o -replace 's','')
 (Get-Date).AddSeconds($off).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'")
+
+
+# Reset T4 webpage reporting from the GBO Maser Repo
+python -c "import T4_common as t4; print(t4.exchange('HTML=1;\r\n'))"
