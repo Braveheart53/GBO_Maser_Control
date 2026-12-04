@@ -1,0 +1,4 @@
+# offset from current computer
+w32tm /stripchart /computer:sadira.gb.nrao.edu /samples:5 /dataonly
+
+# get date only

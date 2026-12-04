@@ -1,0 +1,13 @@
+# offset from current computer
+w32tm /stripchart /computer:sadira.gb.nrao.edu /samples:5 /dataonly
+
+# get date only
+w32tm /stripchart /computer:sadira.gb.nrao.edu /samples:1 /packetinfo
+
+w32tm /stripchart /computer:sadira.gb.nrao.edu /samples:1 /dataonly
+
+## get date using power shell
+$l = (w32tm /stripchart /computer:sadira.gb.nrao.edu /samples:1 /dataonly)[-1]
+$t, $o = $l -split ',\s*'
+$off = [double]($o -replace 's','')
+(Get-Date).AddSeconds($off).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'")
