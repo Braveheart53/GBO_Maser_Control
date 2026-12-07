@@ -45,7 +45,7 @@ Behaviour modelled on the manual (Pub. 1403-IN005A-EN-P):
   * measurements drift with time (F14, F15, F17, F40) and energy counts up.
 
 Fault injection:
-    --element-base 0     the card numbers elements from 0 (probe test)
+    --element-base 1     a standard SLC card (offset 0 = element 1); default 0 = site card
     --max-bytes N        replies larger than N bytes answer STS 0x10
     --slow-ms M          latency per request
 
@@ -62,6 +62,9 @@ REVISION HISTORY
 0.0.3  2026-12-03  Header block only on the index page "/", as on the real card.
 0.0.4  2026-12-04  Oscillograph model: trigger / ready bit / channel select / N29
                    blocks advancing per read / release (Tables B.29, B.30).
+0.0.5  2026-12-07  Real-card defaults: element_base 0 with offset 0 clamped to element 1;
+                   N30 GP status bit 1 (snapshot buffer full) set like .54;
+                   clock_apply_delay_s (the meters land about 1.1 s late).
 ===============================================================================
 """
 
@@ -109,6 +112,8 @@ class MeterModel:
         self.rng = random.Random(seed)
         self.t0 = time.time()
         self.clock_offset = 0.0                    # set_time moves the meter clock
+        self.gp_extra = 2                          # 0.0.5: N30 GP status bit 1 set, like 10.16.130.54
+        self.clock_apply_delay_s = 0.0             # 0.0.5: the real meters land ~1.1 s late
         self.osc = {"ready": False, "channel": None, "block": 0, "chrono": 0, "stamp": None}
         self.energy_kwh = 1_234_567.0
         self.energy_kvarh = 223_344.0
@@ -274,6 +279,8 @@ class MeterModel:
                 data[table.password_element - 1] = -1
             if table.key == "N11":
                 data[2] = -1
+            if table.key == "N30":
+                data[34] = int(data[34]) | self.gp_extra    # 0.0.5: bit 1 snapshot buffer full (as .54)
             if table.key == "N30" and self.osc["ready"]:
                 data[34] = int(data[34]) | 1                # GP status bit 0: capture #1 ready
             if table.key == "N29":
@@ -288,7 +295,7 @@ class MeterModel:
             return out
         otype = int(self.t["N11"][25])
         if otype == 0:
-            count, fs = 432, 36 * 60.0
+            count, fs = 2592, 184.92 * 60.0                   # 0.0.5: as measured on .51/.54
             actual = {8: int(self.t["N11"][31]), 9: int(self.t["N11"][32])}.get(self.osc["channel"], 1)
         else:
             count = {1: 3036, 2: 1518, 3: 3036, 4: 1518, 5: 3036, 6: 1518}.get(otype, 3036)
@@ -377,7 +384,7 @@ class MeterModel:
             stamp = codec.decode_timestamp(v[10:14])
             meter = datetime.datetime(stamp["year"], stamp["month"], stamp["day"], stamp["hour"],
                                       stamp["minute"], stamp["second"])
-            self.clock_offset = (meter - datetime.datetime.now()).total_seconds()
+            self.clock_offset = (meter - datetime.datetime.now()).total_seconds() - self.clock_apply_delay_s
             self.events_applied.append("set_time")
         for i, bit in enumerate((6, 7)):
             if w2 & (1 << bit):
@@ -482,6 +489,8 @@ class CspEmulator(socketserver.ThreadingTCPServer):
             return pccc.build_reply(req, sts=pccc.STS_EXTENDED, ext_sts=0x06)
         size = pccc.ELEMENT_BYTES[table.ftype]
         first = int(req["element"]) + self.element_base
+        if self.element_base == 0:
+            first = max(1, first)                   # 0.0.5: real 1403-NENET: offset 0 -> element 1
         if self.ignore_offset:
             first = 1
         if fnc == pccc.FNC_SLC_READ3:
@@ -556,7 +565,7 @@ class _WebHandler(BaseHTTPRequestHandler):
 
 
 def start_emulator(host: str = "127.0.0.1", port: int = 0, http_port: Optional[int] = None,
-                   element_base: int = 1, max_bytes: int = 236, slow_ms: float = 0.0, password: int = 0,
+                   element_base: int = 0, max_bytes: int = 236, slow_ms: float = 0.0, password: int = 0,
                    model: Optional[MeterModel] = None, ignore_offset: bool = False
                    ) -> Tuple[CspEmulator, Optional[HTTPServer]]:
     """Start the CSP server (and optionally the web server) in daemon threads.
@@ -582,7 +591,7 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=22222)
     parser.add_argument("--http-port", type=int, default=None)
-    parser.add_argument("--element-base", type=int, default=1, choices=(0, 1))
+    parser.add_argument("--element-base", type=int, default=0, choices=(0, 1))
     parser.add_argument("--max-bytes", type=int, default=236)
     parser.add_argument("--slow-ms", type=float, default=0.0)
     parser.add_argument("--password", type=int, default=0)

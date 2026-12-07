@@ -1,7 +1,7 @@
 {
  "format": 1,
  "source": "websnap of 10.16.130.51 at 2026-12-03T17:23:43-05:00",
- "verified": false,
+ "verified": "2026-12-04 on 10.16.130.51 and .54 (verify_map, 3 cycles): static rows same; see known_diff / truncated",
  "note": "default map; verify with ab_meter_reader.tools.verify_map on real meters",
  "tables": {
   "N11": {
@@ -864,7 +864,8 @@
      "element": 5,
      "type": "float",
      "manual_param": "6.2",
-     "manual_name": "kW Hours Forward"
+     "manual_name": "kW Hours Forward",
+     "note": "N16 words hold whole kWh/kvarh; the web shows a fraction (verify verdict 'truncated')"
     },
     {
      "index": "4",
@@ -873,7 +874,8 @@
      "element": 10,
      "type": "float",
      "manual_param": "6.3",
-     "manual_name": "kW Hours Reverse"
+     "manual_name": "kW Hours Reverse",
+     "note": "N16 words hold whole kWh/kvarh; the web shows a fraction (verify verdict 'truncated')"
     },
     {
      "index": "5",
@@ -882,7 +884,8 @@
      "element": 15,
      "type": "float",
      "manual_param": "6.4",
-     "manual_name": "kW Hours Net"
+     "manual_name": "kW Hours Net",
+     "note": "N16 words hold whole kWh/kvarh; the web shows a fraction (verify verdict 'truncated')"
     },
     {
      "index": "6",
@@ -891,7 +894,8 @@
      "element": 20,
      "type": "float",
      "manual_param": "6.5",
-     "manual_name": "kVAR Hours Forward"
+     "manual_name": "kVAR Hours Forward",
+     "note": "N16 words hold whole kWh/kvarh; the web shows a fraction (verify verdict 'truncated')"
     },
     {
      "index": "7",
@@ -900,7 +904,8 @@
      "element": 25,
      "type": "float",
      "manual_param": "6.6",
-     "manual_name": "kVAR Hours Reverse"
+     "manual_name": "kVAR Hours Reverse",
+     "note": "N16 words hold whole kWh/kvarh; the web shows a fraction (verify verdict 'truncated')"
     },
     {
      "index": "8",
@@ -909,7 +914,8 @@
      "element": 30,
      "type": "float",
      "manual_param": "6.7",
-     "manual_name": "kVAR Hours Net"
+     "manual_name": "kVAR Hours Net",
+     "note": "N16 words hold whole kWh/kvarh; the web shows a fraction (verify verdict 'truncated')"
     }
    ]
   },
@@ -1307,7 +1313,8 @@
      "element": 32,
      "type": "int",
      "manual_param": "20.28",
-     "manual_name": "Fiber Loop Back Test"
+     "manual_name": "Fiber Loop Back Test",
+     "known_diff": "web 64, table -3 on both site cards (FRN 202, 2026-12-04): the web page shows another value; table value kept"
     },
     {
      "index": "30",
@@ -2201,7 +2208,8 @@
      "element": 32,
      "type": "int",
      "manual_param": "20.28",
-     "manual_name": "Fiber Loop Back Test"
+     "manual_name": "Fiber Loop Back Test",
+     "known_diff": "web 64, table -3 on both site cards (FRN 202, 2026-12-04): the web page shows another value; table value kept"
     },
     {
      "index": "30",

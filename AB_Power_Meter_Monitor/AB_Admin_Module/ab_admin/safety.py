@@ -10,12 +10,12 @@
 ===============================================================================
  Title          : AB Power Meter Admin - write safety
  Filename       : ab_admin/safety.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.4.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-03
- Modified       : 2026-12-03
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12 (standard library only)
  Requires       : ab_admin.schema_pm2
  Licence        : GPL-3.0-or-later (GNU General Public License v3.0 or later)
@@ -58,6 +58,8 @@ REVISION HISTORY
 ----------------
 0.0.1  2026-12-03  First internal draft.
 0.0.2  2026-12-03  Verified on Python 3.7.12 (header only; code unchanged).
+0.4.0  2026-12-07  Per-meter passwords: PasswordBook, get_passwords(), resolve_password();
+                   variables AB_ADMIN_PASSWORD_<ip with underscores>.
 ===============================================================================
 """
 
@@ -74,11 +76,11 @@ import os
 import socket
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
 from .schema_pm2 import TIER_NAMES
 
-__version__ = "0.0.2"
+__version__ = "0.4.0"
 
 #: Environment variable that must be "1" before tier-3 (critical) writes.
 ENV_ALLOW_CRITICAL = "AB_ADMIN_ALLOW_CRITICAL"
@@ -184,6 +186,71 @@ def get_password(prompt: Optional[Callable[[], Optional[str]]] = None) -> int:
     if text is None:
         raise SafetyError("write cancelled (no password)")
     return validate_password(text)
+
+
+# 0.4.0: different password per meter (option; default = one password for all).
+#: Per-meter environment variable: AB_ADMIN_PASSWORD_10_16_130_51 (dots -> underscores).
+def env_password_name(ip: str) -> str:
+    """Name of the per-meter password variable of ``ip``."""
+    return ENV_PASSWORD + "_" + str(ip).strip().replace(".", "_").replace(":", "_")
+
+
+class PasswordBook(dict):
+    """{ip: password} with an optional default for meters not listed.
+
+    Passed wherever a single password used to go; ``MeterAdminClient.execute``
+    picks the entry of its own meter.  Never written to disk or logs (the
+    repr hides the values).
+    """
+
+    def __init__(self, entries: Optional[Dict[str, int]] = None, default: Optional[int] = None) -> None:
+        super().__init__({k: validate_password(v) for k, v in (entries or {}).items()})
+        self.default = None if default is None else validate_password(default)
+
+    def for_ip(self, ip: str) -> Optional[int]:
+        """Password of ``ip`` (its own entry, else the default, else None)."""
+        return self.get(ip, self.default)
+
+    def __repr__(self) -> str:                               # never show the values
+        return "PasswordBook({0} meters{1})".format(len(self), ", default" if self.default is not None else "")
+
+    __str__ = __repr__
+
+
+def resolve_password(password: Any, ip: str) -> Optional[int]:
+    """int / PasswordBook / {ip: pw} / None -> the password of one meter."""
+    if password is None:
+        return None
+    if isinstance(password, PasswordBook):
+        return password.for_ip(ip)
+    if isinstance(password, dict):
+        return password.get(ip, password.get("*"))
+    return password
+
+
+def get_passwords(ips: Sequence[str], per_meter: bool = False,
+                  prompt: Optional[Callable[[str], Optional[str]]] = None) -> Any:
+    """One password for all meters (default) or one per meter.
+
+    per_meter False -> int (get_password: AB_ADMIN_PASSWORD or one prompt).
+    per_meter True  -> PasswordBook: for every IP the variable
+    AB_ADMIN_PASSWORD_<ip with underscores>, else a prompt naming the meter
+    (``prompt(ip)`` in the GUI, getpass on the console).
+    """
+    if not per_meter:
+        return get_password(None if prompt is None else (lambda: prompt("all meters")))
+    book = PasswordBook()
+    for ip in ips:
+        env = os.environ.get(env_password_name(ip))
+        if env:
+            book[ip] = validate_password(env)
+            continue
+        text = getpass.getpass("Unit password of {0} (0 ... 9999, not echoed): ".format(ip)) \
+            if prompt is None else prompt(ip)
+        if text is None:
+            raise SafetyError("write cancelled (no password for {0})".format(ip))
+        book[ip] = validate_password(text)
+    return book
 
 
 # %% ===========================================================================

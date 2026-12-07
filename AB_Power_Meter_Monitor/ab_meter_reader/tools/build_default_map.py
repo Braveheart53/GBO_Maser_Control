@@ -121,6 +121,18 @@ if __name__ == "__main__":
     from ab_admin.schema_pm2 import TABLES                                   # noqa: E402
     with open(sys.argv[1]) as fh:
         parsed = json.load(fh)
+    new = build(parsed, TABLES)
+    try:                                   # 2026-12-07: keep hand-made notes of an existing map
+        with open(sys.argv[3]) as fh:
+            old = json.load(fh)
+        for page, spec in new["pages"].items():
+            notes = {r["index"]: r for r in old.get("pages", {}).get(page, {}).get("rows", [])}
+            for r in spec["rows"]:
+                for key in ("known_diff", "note"):
+                    if key in notes.get(r["index"], {}):
+                        r[key] = notes[r["index"]][key]
+    except (OSError, ValueError):
+        pass
     with open(sys.argv[3], "w") as fh:
-        json.dump(build(parsed, TABLES), fh, indent=1)
+        json.dump(new, fh, indent=1)
     print("written", sys.argv[3])

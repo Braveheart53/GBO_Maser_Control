@@ -13,12 +13,12 @@
 --------
  Title          : Veusz HDF5 Document Writer
  Filename       : vszh5_writer.py
- Version        : 0.0.32 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.0.33 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu
  Created        : 2026-10-11
- Modified       : 2026-11-18
+ Modified       : 2026-12-07
  Language       : Python 3.8 through 3.12 (3.12 primary; parses at 3.7)
  Requires       : numpy, h5py   (Veusz only to open or render the result;
                   pypdf only for PDF bookmarks)
@@ -47,7 +47,9 @@
                   the FitsAutoPlot projects; tick and format ports equal
                   to Veusz 4.2.1 in 35 105 cases); 0.0.32 frequency
                   display units: additions only, every 0.0.31 call writes
-                  the same document (checked object by object)
+                  the same document (checked object by object); 0.0.33
+                  VeuszAppender.rename(): additions only, checked with
+                  Veusz 4.2.1 (renamed AB monitor documents render)
  Lineage        : 0.0.20 joins the two releases that were both numbered
                   0.0.18 - the R&S FSP logger 0.9.0 release (render fixes)
                   and the AB Power Meter Monitor 1.6.0 release (appender) -
@@ -81,7 +83,12 @@
                   vertical (-90 degrees, reading downwards; a date-time
                   on two lines) and fits margins and pages so Veusz draws
                   every major tick label: axis_tick_room and its ports of
-                  Veusz's tick choice and number formats.  One master
+                  Veusz's tick choice and number formats.  0.0.32 (GBT RFI
+                  Interference Evaluator 0.0.6) adds frequency display
+                  units.  0.0.33 (AB Power Meter Monitor 1.9.1 / AB Admin
+                  0.6.0) adds VeuszAppender.rename(); it replaces the
+                  withdrawn AB-monitor-only "0.0.20" (0.0.19 + rename) of
+                  2026-12-07, which collided with master 0.0.20.  One master
                   copy: the RF project document
                   claude/vszh5_writer.py (see claude/vszh5-writer-registry.md).
 ===============================================================================
@@ -331,6 +338,32 @@ DIFFERENCES FROM isp_speed_monitor.py 1.3.0
 # %%% Revisions
 --------
 Utilizing Semantic Schema as External Release.Internal Release.Working version
+
+# %%%% 0.0.33: AB Power Meter Monitor 1.9.1 / AB Admin 0.6.0 (AB power-meter
+Date: 2026-12-07
+#              chat, operator request 2026-12-07: "make sure on meter monitor
+#              vszh5 writer, all the traces having meaningful names ... check
+#              the vszh5 writer version against all other versions ... use the
+#              correct version number"). Built on master 0.0.32 (SHA-256
+#              121c720b408f7538..., the RFI Evaluator copy, equal to the copy in
+#              AB_Admin_Module). Registry checked first on Bracca (Claude
+#              projects, GitHub working copies, Downloads): highest version in
+#              use 0.0.32 (RFI Evaluator), 0.0.31 (FitsAutoPlot), 0.0.29 (MHM2010
+#              workbench 0.3.x), 0.0.19 (AB monitor <= 1.9.0), 0.0.13 (EMF
+#              Envelope FFT). The AB-monitor-only "0.0.20" built earlier on
+#              2026-12-07 (0.0.19 + rename) collided with master 0.0.20 and is
+#              withdrawn; this release replaces it.
+#              * NEW VeuszAppender.rename(old, new): renames a dataset in place
+#                - moves the HDF5 member, rewrites its vsz_name attribute and
+#                every tag list that names it; no data are copied. KeyError if
+#                ``old`` is missing, ValueError if ``new`` exists. The caller
+#                rewrites the Veusz script afterwards (set_document), because
+#                the script refers to datasets by name.
+#              * Additions only: no existing function, default or layout
+#                changed; a document written by 0.0.32 and 0.0.33 from the same
+#                calls is identical (save stamps excluded).
+#              * The AB Power Meter Monitor now ships this master writer
+#                instead of its own 0.0.19 copy.
 
 # %%%% 0.0.32: GBT RFI Interference Evaluator 0.0.6 (power-line RFI chat,
 Date: 2026-11-18
@@ -1774,7 +1807,7 @@ try:
 except ImportError:  # pragma: no cover - reported when a writer is created
     h5py = None
 
-__version__ = "0.0.32"                 # Semantic Versioning 2.0.0
+__version__ = "0.0.33"                 # Semantic Versioning 2.0.0
 __author__ = "William W. Wallace"
 __email__ = "wwallace@nrao.edu"
 __company__ = "NRAO/GBO"
@@ -5534,6 +5567,27 @@ class VeuszAppender:
         if "document" in self.docgrp:
             del self.docgrp["document"]
         self.docgrp["document"] = [document_text.encode("utf-8")]
+
+    def rename(self, old: str, new: str) -> None:
+        """Rename dataset ``old`` to ``new`` in place (0.0.33).
+
+        Moves the HDF5 member, rewrites the vsz_name attribute and every tag
+        list that names it; the data are not copied.  KeyError if ``old`` is
+        missing, ValueError if ``new`` exists.  Rewrite the Veusz document
+        script afterwards (set_document): it refers to datasets by name.
+        """
+        if old == new:
+            return
+        if not self.has(old):
+            raise KeyError(old)
+        if self.has(new):
+            raise ValueError(f"dataset {new!r} already exists")
+        self.data.move(escape_hdf_name(old), escape_hdf_name(new))
+        self.data[escape_hdf_name(new)]["data"].attrs["vsz_name"] = new.encode("utf-8")
+        for tag, members in self._tags.items():
+            if old in members:
+                members[members.index(old)] = new
+                self._dirty_tags.add(tag)
 
     def add_tags(self, name: str, tags: Iterable[str]) -> None:
         """Tag dataset ``name``; tag lists are rewritten on flush()/close()."""

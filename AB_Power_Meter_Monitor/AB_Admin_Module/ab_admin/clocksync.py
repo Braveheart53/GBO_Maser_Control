@@ -10,12 +10,12 @@
 ===============================================================================
  Title          : AB Power Meter Admin - clock sync (scheduled set_time)
  Filename       : ab_admin/clocksync.py
- Version        : 0.3.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.4.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-04
- Modified       : 2026-12-04
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12 (standard library only)
  Requires       : ab_admin.client, commands, safety
  Licence        : GPL-3.0-or-later (GNU General Public License v3.0 or later)
@@ -68,6 +68,12 @@ below the default threshold on purpose.
 REVISION HISTORY
 ----------------
 0.3.0  2026-12-04  First version (user request: automatic clock setting).
+0.4.0  2026-12-07  Per-meter settings (registry): clock_sync False -> never written
+                   (operator decision 2026-12-06: .54 not yet); clock_trim_s added to the
+                   written time.  .51 sat 1.09 ... 1.56 s behind after the 2026-12-04 set
+                   (the meter keeps whole seconds / applies late): the result reports
+                   'suggested_trim_s' = -(skew after) so it can be stored with
+                   'meter-settings --clock-trim'.
 ===============================================================================
 """
 
@@ -83,10 +89,10 @@ import os
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from . import codec, commands, safety
+from . import codec, commands, registry, safety
 from .client import MeterAdminClient
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 #: Default threshold: meters within +-2 s are left alone.
 DEFAULT_THRESHOLD_S = 2.0
@@ -152,15 +158,20 @@ def skew_text(skew: Optional[float]) -> str:
 # =============================================================================
 def sync_meter(meter: MeterAdminClient, policy: Optional[safety.SafetyPolicy], password: Optional[int],
                threshold_s: float = DEFAULT_THRESHOLD_S, clock: str = "local", execute: bool = False,
-               lead_s: float = LEAD_S) -> Dict[str, Any]:
+               lead_s: float = LEAD_S, trim_s: Optional[float] = None) -> Dict[str, Any]:
     """Measure, decide, (set), verify one meter.  ``execute=False`` never writes."""
     rec: Dict[str, Any] = {"ip": meter.ip, "clock": clock, "threshold_s": threshold_s,
                            "run_local": datetime.datetime.now().isoformat(timespec="seconds")}
     before = measure(meter, clock)
     rec["before"] = before
     skew = before["skew_s"]
+    trim = registry.clock_trim_s(meter.ip) if trim_s is None else float(trim_s)
+    rec["trim_s"] = trim
     if skew is not None and abs(skew) <= threshold_s:
         rec["action"] = "ok (within threshold)"
+        return rec
+    if not registry.clock_sync_allowed(meter.ip):           # 0.4.0: operator excluded this meter
+        rec["action"] = "excluded (clock_sync off)"
         return rec
     if not execute:
         rec["action"] = "would set (dry run)"
@@ -168,12 +179,12 @@ def sync_meter(meter: MeterAdminClient, policy: Optional[safety.SafetyPolicy], p
     # target instant: now + lead, on the meter's 1/100 s grid; send it at T - one-way delay
     one_way = before["rtt_s"] / 2.0
     target_epoch = round((time.time() + lead_s) * 100.0) / 100.0
-    plan = commands.plan_command(meter, "set_time", pc_time(target_epoch, clock))
+    plan = commands.plan_command(meter, "set_time", pc_time(target_epoch + trim, clock))
     wait = target_epoch - one_way - time.time()
     if wait > 0:
         time.sleep(wait)
     res = meter.execute(plan, policy, password)
-    rec["set_to"] = pc_time(target_epoch, clock).isoformat(sep=" ", timespec="milliseconds")
+    rec["set_to"] = pc_time(target_epoch + trim, clock).isoformat(sep=" ", timespec="milliseconds")
     rec["write"] = {"ok": res.ok, "message": res.message}
     if not res.ok:
         rec["action"] = "SET FAILED"
@@ -182,6 +193,8 @@ def sync_meter(meter: MeterAdminClient, policy: Optional[safety.SafetyPolicy], p
     rec["after"] = measure(meter, clock)
     after = rec["after"]["skew_s"]
     rec["action"] = "set" if after is not None and abs(after) <= threshold_s else "SET BUT STILL OFF"
+    if after is not None:
+        rec["suggested_trim_s"] = round(trim - after, 2)     # store with meter-settings --clock-trim
     return rec
 
 
@@ -190,12 +203,13 @@ def sync_meter(meter: MeterAdminClient, policy: Optional[safety.SafetyPolicy], p
 # =============================================================================
 def run(ips: Sequence[str], factory: Callable[[str], MeterAdminClient], policy: Optional[safety.SafetyPolicy],
         password: Optional[int], threshold_s: float = DEFAULT_THRESHOLD_S, clock: str = "local",
-        execute: bool = False, log_path: Optional[str] = None) -> List[Dict[str, Any]]:
+        execute: bool = False, log_path: Optional[str] = None,
+        trim_s: Optional[float] = None) -> List[Dict[str, Any]]:
     """sync_meter() for every meter in parallel; unreachable meters are reported, not fatal."""
     def one(ip: str) -> Dict[str, Any]:
         try:
             with factory(ip) as meter:
-                return sync_meter(meter, policy, password, threshold_s, clock, execute)
+                return sync_meter(meter, policy, password, threshold_s, clock, execute, trim_s=trim_s)
         except Exception as exc:                          # noqa: BLE001 - per meter
             return {"ip": ip, "action": "not reachable", "error": "{0}: {1}".format(type(exc).__name__, exc),
                     "run_local": datetime.datetime.now().isoformat(timespec="seconds")}

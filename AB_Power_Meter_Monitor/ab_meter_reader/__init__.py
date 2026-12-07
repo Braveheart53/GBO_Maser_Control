@@ -7,7 +7,7 @@
 ===============================================================================
  Title          : AB Meter Reader (package)
  Filename       : ab_meter_reader/__init__.py
- Version        : 0.0.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Created        : 2026-12-04
@@ -34,10 +34,12 @@ Modules
 REVISION HISTORY
 ----------------
 0.0.1  2026-12-04  First version (Phase 1 of plan v0.0.5).
+0.0.2  2026-12-07  compare: truncated / known verdicts, time rows, per-page live tolerance;
+                   map: known_diff (Fiber Loop Back) and energy notes.
 ===============================================================================
 """
 from .ro_transport import ReadOnlyViolation, check_read_only  # noqa: F401
 from .source_csp import MeterReader, load_map  # noqa: F401
 
-__version__ = "0.0.1"
+__version__ = "0.0.2"
 __all__ = ["MeterReader", "ReadOnlyViolation", "check_read_only", "load_map", "__version__"]

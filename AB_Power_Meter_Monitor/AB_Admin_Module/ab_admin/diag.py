@@ -11,12 +11,12 @@ element-offset test, web snapshot and web-vs-CSP speed benchmark.
 ===============================================================================
  Title          : AB Power Meter Admin - read-only diagnostics (Phase 0)
  Filename       : ab_admin/diag.py
- Version        : 0.1.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.4.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-03
- Modified       : 2026-12-03
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12 (standard library; ``requests`` is used
                   for the web timing when installed, like the monitor)
  Requires       : ab_admin.client, ab_admin.schema_pm2
@@ -78,6 +78,8 @@ REVISION HISTORY
                    to 252 B (the PCCC size byte allows <= 255).
 0.1.0  2026-12-04  wiring_check(): per-phase quadrant (1403-IN001A Fig. 4.3),
                    rebuilt I+/I-, one-CT-reversed test; part of inventory.
+0.4.0  2026-12-07  Inventory: index page retried with longer timeouts; MAC falls back
+                   to the last one in the registry.
 ===============================================================================
 """
 
@@ -98,11 +100,11 @@ import time
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import pccc, safety
+from . import registry, pccc, safety
 from .client import MeterAdminClient
 from .schema_pm2 import get_table
 
-__version__ = "0.1.0"
+__version__ = "0.4.0"
 
 # %% ===========================================================================
 #    CONSTANTS
@@ -251,12 +253,17 @@ def inventory_one(ip: str, factory: Callable[[str], MeterAdminClient], url_templ
     # --- web index page (MAC) and page 0 (exact PT/CT floats) ----------------------------
     # 0.0.3: the "Ethernet Address" block is on the INDEX page ("/") only; the
     # table pages 0 ... 10 carry no header (seen on the real 1403-NENET cards).
-    try:
-        row["web"], _pages = fetch_web_header(ip, url_template, timeout)
-        row["mac"] = row["web"].get("mac", "")
-        row["mac_source"] = "web index page" if row["mac"] else ""
-    except Exception as exc:                                  # noqa: BLE001 - report, keep going
-        row["errors"].append("web index: {0}".format(exc))
+    # 0.4.0: the index page answered slowly on 2026-12-04 ("timed out" at 8 s): one
+    # retry with a longer timeout; then the last MAC known in the registry.
+    for attempt, tmo in enumerate((max(timeout, 12.0), max(timeout, 20.0))):
+        try:
+            row["web"], _pages = fetch_web_header(ip, url_template, tmo)
+            row["mac"] = row["web"].get("mac", "")
+            row["mac_source"] = "web index page" if row["mac"] else ""
+            break
+        except Exception as exc:                              # noqa: BLE001 - report, keep going
+            if attempt == 1:
+                row["errors"].append("web index: {0} (2 tries, {1:.0f} s)".format(exc, tmo))
     web_cfg: Dict[str, float] = {}
     try:
         for r in parse_web_rows(http_get(url_template.format(ip=ip, page=0), timeout=timeout)):
@@ -297,6 +304,14 @@ def inventory_one(ip: str, factory: Callable[[str], MeterAdminClient], url_templ
                     row["mac"], row["mac_source"] = cands[0], "diag status"
     except Exception as exc:                                  # noqa: BLE001
         row["errors"].append("csp: {0}".format(exc))
+    if not row.get("mac"):                                    # 0.4.0: last known MAC (registry)
+        try:
+            hist = registry.load()["meters"].get(ip, {}).get("mac_history", [])
+            if hist:
+                row["mac"], row["mac_source"] = hist[-1]["mac"], "registry (last seen {0})".format(
+                    hist[-1].get("since_local", "?"))
+        except Exception:                                     # noqa: BLE001
+            pass
     if row["errors"] and "n11" not in row and "web" not in row:
         row["status"] = "not connected"
     elif row["errors"]:

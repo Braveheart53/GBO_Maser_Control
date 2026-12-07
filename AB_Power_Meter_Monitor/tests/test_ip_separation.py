@@ -78,6 +78,16 @@ HOSTS = ["127.0.0.21", "127.0.0.22"]          # host index 0 and 1 (scale 1.00 a
 L1_BASE, L1_DRIFT = 120.0, 5.0                 # emulator page 2, "L1 Current"
 
 
+
+def _vsz_dataset(hdf, tname, param):
+    """1.8.1: dataset name of (table, parameter) from the file's own index
+    (/VszAppend/abmeter_index) - names now follow the legend (GBT_L1_Current_A)."""
+    import json as _json
+    raw = hdf["VszAppend/abmeter_index"][()]
+    raw = raw.decode() if isinstance(raw, bytes) else (raw[0].decode() if hasattr(raw, "__len__") and
+                                                        not isinstance(raw, str) else raw)
+    return _json.loads(raw)["tables"][tname]["params"][param]
+
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -195,8 +205,8 @@ def test_every_output_keeps_its_own_meter() -> str:
         # .vszh5
         with h5py.File(os.path.join(folder, "veusz", "ABMeter_%s.vszh5" % tag), "r") as hdf:
             data = hdf["Veusz/Data"]
-            assert _in_band(ip, data["%d_Voltage_Current_Table_L1_Current/data" % last][:]), ip
-            octet = data["%d_Communications_Configuration_Table_IP_Address_Octet_4/data" % last][:]
+            assert _in_band(ip, data["%s/data" % _vsz_dataset(hdf, "Voltage_Current_Table", "L1 Current")][:]), ip
+            octet = data["%s/data" % _vsz_dataset(hdf, "Communications_Configuration_Table", "IP Address Octet 4")][:]
             assert set(octet.tolist()) == {float(last)}, (ip, octet)
             others = [n for n in data if not n.startswith("%d_" % last) and "_Table_" in n]
             assert not others, "datasets of another meter in %s: %s" % (ip, others[:3])

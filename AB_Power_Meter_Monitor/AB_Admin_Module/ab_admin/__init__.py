@@ -11,12 +11,12 @@
  Title          : AB Power Meter Admin package (higher-access companion of the
                   AB Power Meter Monitor; the monitor itself is NOT changed)
  Filename       : ab_admin/__init__.py
- Version        : 0.3.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.6.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-03
- Modified       : 2026-12-03
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12 (core: standard library only)
  Requires       : core - nothing; GUI - PySide6 + Qt.py (ab_admin_gui.py)
  Licence        : GPL-3.0-or-later (GNU General Public License v3.0 or later)
@@ -34,6 +34,12 @@ PACKAGE LAYOUT
   safety.py          tiers, password handling, backups, audit log
   commands.py        named N13 / N22 commands (set clock, clear min/max, ...)
   compare.py         cross-check against the monitor's web-page parser
+  diag.py            inventory, offsets, websnap, bench, wiring (read only)
+  batch.py           multi-meter write sessions, snapshot / restore
+  waveform.py        oscillograph capture and .vszh5 recording
+  clocksync.py       clock setting from an NTP-synchronised PC
+  registry.py        per-meter settings (element base, clock sync / trim, names)
+  gui_help.py        pop-up help texts of the GUI
 
 Front ends: ab_admin_cli.py (command line) and ab_admin_gui.py (Qt GUI).
 
@@ -46,9 +52,18 @@ REVISION HISTORY
 0.2.0  2026-12-04  Phase 3: waveform.py recorder, CLI wave, GUI Waveform tab.
 0.3.0  2026-12-04  clocksync.py: scheduled clock setting from an NTP-synchronised PC.
 0.3.1  2026-12-04  waveform.py: one capture per meter at a time (cross-process lock).
+0.4.0  2026-12-07  Real-meter fixes: element base measured (site cards = 0) and checked
+                   before every write (the false "wrong password" rejections), registry.py
+                   per-meter settings, per-meter passwords, waveform fs measured + RMS
+                   check + legend names, clock trim / exclusion, Min/Max clamp, harmonics.
+0.5.0  2026-12-07  Waveform time axis: capture time, local time (ISO 8601 + offset) or UTC.
+0.6.0  2026-12-07  Pop-up help (tool tips + What's This) on every GUI control, column and cell
+                   (texts in gui_help.py).
+0.6.1  2026-12-07  vszh5_writer.py 0.0.32 -> master 0.0.33 (adds VeuszAppender.rename; additions
+                   only - waveform recordings are unchanged).
 ===============================================================================
 """
 
-__version__ = "0.3.1"
+__version__ = "0.6.1"
 
 __all__ = ["__version__"]

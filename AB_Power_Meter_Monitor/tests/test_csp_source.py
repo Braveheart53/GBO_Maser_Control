@@ -144,7 +144,7 @@ class TestDataSources(unittest.TestCase):
         self.assertTrue(logs)
         with open(logs[0]) as fh:
             verdicts = {r["verdict"] for r in csv.DictReader(fh)}
-        self.assertTrue(verdicts <= {"same", "live"}, verdicts)
+        self.assertTrue(verdicts <= {"same", "live", "truncated", "known"}, verdicts)
 
     def test_fallback_to_web(self):
         sock = socket.socket()

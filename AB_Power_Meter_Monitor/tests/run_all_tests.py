@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Monitor - test runner and report bundle
  Filename       : tests/run_all_tests.py
- Version        : 0.0.4 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.0.5 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu
@@ -32,6 +32,9 @@ What it does
    <results>/<suite>.log:
 
        appender        tests/test_vszh5_appender.py   (+ real Veusz if found)
+       legend_names    tests/test_vszh5_legend_names.py (legend-style dataset names, rename)
+       reader_readonly tests/test_reader_readonly.py  (CSP reader cannot write)
+       csp_source      tests/test_csp_source.py       (CSP dicts == web dicts, shadow log)
        offline         tests/test_monitor_offline.py
        memory_release  tests/test_memory_release.py
        file_locks      tests/test_windows_file_locks.py
@@ -58,6 +61,7 @@ Usage
 
 REVISION HISTORY
 ----------------
+0.0.5  2026-12-07  Suites legend_names, reader_readonly and csp_source added.
 0.0.4  2026-10-27  + live_plots suite; ab_live_plots and pyqtgraph versions
                    in the report (monitor 1.7.0). Python 3.7: package
                    versions via pkg_resources (importlib.metadata is 3.8+;
@@ -91,7 +95,7 @@ APP = HERE.parent
 sys.path.insert(0, str(APP))
 sys.path.insert(0, str(HERE))
 
-__version__ = "0.0.4"
+__version__ = "0.0.5"
 WINDOWS = sys.platform == "win32"
 DISTRIBUTIONS = ("numpy", "h5py", "astropy", "openpyxl", "psutil", "requests", "beautifulsoup4",
                  "lxml", "prometheus_client", "PySide6", "QtPy", "pyqtgraph", "matplotlib", "pypdf")
@@ -199,6 +203,9 @@ def suites(args: argparse.Namespace, results: Path) -> list:
     values = "3000000" if quick else "6000000"
     return [
         ("appender", ["test_vszh5_appender.py"], 900, ()),
+        ("legend_names", ["test_vszh5_legend_names.py"], 600, ()),      # 0.0.5 (monitor 1.9.1)
+        ("reader_readonly", ["test_reader_readonly.py"], 900, ()),      # 0.0.5 (monitor 1.8.0)
+        ("csp_source", ["test_csp_source.py"], 900, ()),                # 0.0.5 (monitor 1.8.0)
         ("offline", ["test_monitor_offline.py"], 1800, ()),
         ("memory_release", ["test_memory_release.py"], 900, ()),
         ("file_locks", ["test_windows_file_locks.py"], 900, ()),

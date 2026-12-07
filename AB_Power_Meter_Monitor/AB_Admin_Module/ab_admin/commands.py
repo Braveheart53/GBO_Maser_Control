@@ -10,12 +10,12 @@
 ===============================================================================
  Title          : AB Power Meter Admin - commands and logs
  Filename       : ab_admin/commands.py
- Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.4.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-03
- Modified       : 2026-12-03
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12 (standard library only)
  Requires       : ab_admin.client, .schema_pm2, .safety
  Licence        : GPL-3.0-or-later (GNU General Public License v3.0 or later)
@@ -55,6 +55,8 @@ REVISION HISTORY
 ----------------
 0.0.1  2026-12-03  First internal draft.
 0.0.2  2026-12-03  Verified on Python 3.7.12 (header only; code unchanged).
+0.4.0  2026-12-07  Min/Max selection clamped to parameter 84 (first 80 + 10 records was
+                   rejected by the meter: N30 block size 9 = N22, parameter 2); read_harmonics().
 ===============================================================================
 """
 
@@ -65,13 +67,13 @@ from __future__ import annotations
 
 import datetime
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import safety
 from .client import MeterAdminClient, TableReading
 from .schema_pm2 import LOG_ID
 
-__version__ = "0.0.2"
+__version__ = "0.4.0"
 
 
 # %% ===========================================================================
@@ -161,6 +163,12 @@ def plan_log_selection(client: MeterAdminClient, log_id: int, max_sets: int = 1,
     """Plan an N22 log selection (tier 1, no password)."""
     if log_id not in LOG_ID:
         raise ValueError("log id must be one of {0}".format(LOG_ID))
+    if log_id == 24:                                   # 0.4.0: Min/Max range must stay inside 1 ... 84
+        from .schema_pm2 import MINMAX_PARAMETERS
+        last = max(MINMAX_PARAMETERS)
+        if not 1 <= int(first_minmax_parameter) <= last:
+            raise ValueError("Min/Max first parameter must be 1 ... {0}".format(last))
+        max_sets = min(int(max_sets), last - int(first_minmax_parameter) + 1)
     changes = {"selected_log": log_id, "maximum_number_of_data_sets": max_sets,
                "chronology_of_returned_data": 1 if forward else 0,
                "first_min_max_parameter": first_minmax_parameter}
@@ -197,6 +205,26 @@ def read_log(client: MeterAdminClient, policy: safety.SafetyPolicy, log_id: int,
         last_counter = counter
         records.append(reading)
     return result, records
+
+
+def read_harmonics(client: MeterAdminClient, policy: safety.SafetyPolicy, password: Any, channel: int,
+                   tables: Sequence[str] = ("F23", "F24", "F25", "F26", "F27", "F28"),
+                   settle_s: float = 1.5) -> Tuple[safety.WriteResult, Dict[str, TableReading]]:
+    """0.4.0: select the harmonic-analysis channel (N13, tier 1, password) and read F23-F28.
+
+    The harmonic tables show zeros / channel 0 until a channel is selected
+    (seen 2026-12-04).  ``settle_s`` gives the meter one analysis update.
+    """
+    import time as _time
+    plan = plan_command(client, "harmonic_channel", channel)
+    result = client.execute(plan, policy, password)
+    out: Dict[str, TableReading] = {}
+    if not result.ok:
+        return result, out
+    _time.sleep(settle_s)
+    for key in tables:
+        out[key] = client.read_table(key)
+    return result, out
 
 
 def command_help() -> List[Tuple[str, str, str]]:

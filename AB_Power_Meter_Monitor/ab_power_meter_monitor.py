@@ -10,13 +10,13 @@
 ===============================================================================
  Title          : AB Power Meter Monitor (NRAO / GBO site infrastructure)
  Filename       : ab_power_meter_monitor.py
- Version        : 1.8.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 1.9.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Phone          : +1 (304) 456-2216
  Created        : 2026-05 (first internal release; see git history)
- Modified       : 2026-12-04
+ Modified       : 2026-12-07
  Language       : Python 3.12 (primary, tested); 3.8 - 3.11 supported.
                   The source stays at the Python 3.7 language level, so a
                   3.7.11 host still runs it with requirements-py37.txt pins.
@@ -28,7 +28,7 @@
                   PySide6 + qtpy + pyqtgraph      (GUI, ENABLE_GUI; interactive plots)
                   matplotlib                 (GUI picture previews = fallback)
                   Veusz itself is NOT needed to write files - only to view.
- Companion      : vszh5_writer.py >= 0.0.18 and ab_live_plots.py >= 0.1.0
+ Companion      : vszh5_writer.py >= 0.0.33 (master writer) and ab_live_plots.py >= 0.2.0
                   (same folder), ab_meter_caller.py, ab_prometheus_exporter.py,
                   ab_stop.py
  Licence        : GPL-3.0-or-later (GNU General Public License v3.0 or later)
@@ -371,6 +371,31 @@ REVISION HISTORY
                    stores the web pages and logs every row comparison to
                    logs/shadow_<date>.csv. AB_DATA_SOURCE / --data-source.
                    Exporter, Grafana JSON and prometheus.yml unchanged.
+1.8.1  2026-12-07  METER_NAMES: GUI tabs show "10.16.130.51  GBT" (like the admin IP
+                   list); .vszh5 datasets of NEW files are named like their legend,
+                   <meter>_<parameter>_<unit> (GBT_L1_Current_A, GBT_KW_Hours_Forward_kWh),
+                   the table added only on a name clash; VSZH5_LEGACY_NAMES = 1 keeps
+                   the old "51_<table>_<param>" names; existing files keep their names.
+                   Shadow comparison: 'truncated' (energy fractions), 'known' (Fiber
+                   Loop Back 64 vs -3) and per-page live tolerance (real-time pages).
+1.9.0  2026-12-07  Pop-up help: every control, label, output option, button and menu
+                   entry has a tool tip and What's This text (what it is, what it is
+                   for, how to use it); Help > What's This (Shift+F1).  ab_live_plots
+                   0.2.0: tips on the view / time-span controls, legend columns and
+                   identity line.  No change to polling, outputs or the exporter.
+1.9.1  2026-12-07  EVERY .vszh5 dataset has a legend-style name: <meter>_<parameter>_<unit>
+                   (GBT_L1_Current_A), time axes <meter>_<table>_datetime, Date / Time /
+                   clashing names with the table (GBT_Real_Time_Power_Time); pages
+                   GBT_Voltage_Current_p1 / GBT_overlay_Current_A; overlay legend with
+                   meter name and unit.  Existing documents (1.8.x names "51_<table>_
+                   <param>") are renamed IN PLACE on the next append - no data copied,
+                   index and Veusz pages rewritten (vszh5_writer rename(), see 1.9.2).
+                   VSZH5_LEGACY_NAMES = 1 still keeps the old names.
+1.9.2  2026-12-07  vszh5_writer.py is now the MASTER writer 0.0.33 (master 0.0.32 of the
+                   RFI Evaluator + VeuszAppender.rename()) instead of the monitor's own
+                   0.0.19 copy.  The "0.0.20" shipped with 1.9.1 (0.0.19 + rename) reused
+                   a number already taken by master 0.0.20 and is withdrawn.  No change
+                   to the monitor's behaviour or outputs.
 ===============================================================================
 """
 
@@ -416,9 +441,11 @@ from bs4 import BeautifulSoup           # HTML parsing; libxml2 underneath via "
 try:
     import ab_meter_reader as _abr
     from ab_meter_reader.compare import compare_rows as _compare_rows
+    from ab_meter_reader.compare import LIVE_PAGES_REL as _LIVE_REL
 except ImportError:                     # pragma: no cover - web pages only
     _abr = None
     _compare_rows = None
+    _LIVE_REL = {}
 
 try:
     import psutil                       # RAM / RSS figures for the flush triggers
@@ -448,7 +475,7 @@ try:
 except ImportError:                     # pragma: no cover - GUI previews skipped
     matplotlib = None
 
-__version__ = "1.8.0"                   # Semantic Versioning 2.0.0
+__version__ = "1.9.2"                   # Semantic Versioning 2.0.0
 __author__ = "William W. Wallace"
 __email__ = "wwallace@nrao.edu"
 __license__ = "GPL-3.0-or-later"
@@ -556,6 +583,7 @@ XLSX_MAX_ROWS_PER_FILE = 50000   # start a new workbook beyond N rows (Excel max
 VSZH5_MAX_FILE_MB = 256          # start a new .vszh5 beyond N MB (0 = never)
 VSZH5_TIME_AXIS = "local"        # "local" (DST-aware wall clock) or "utc"
 VSZH5_PANELS_PER_PAGE = 6        # graphs per per-table page in the .vszh5 (2 columns)
+VSZH5_LEGACY_NAMES = 0           # 1.9.1: 0 = legend names (old files renamed); 1 = old "51_<table>_<param>"
 VSZH5_FILE_LOCKING = None        # h5py locking=: None (HDF5 default), True, False, "best-effort"
 
 # %% GUI ----------------------------------------------------------------------------
@@ -584,6 +612,16 @@ IP_LIST: List[str] = [               # 1.7.1: all five site meters (.51/.54 conn
     "10.16.130.53",                   # meter that answers, no dashboard change needed)
     "10.16.130.54",
 ]
+# 1.8.1: display names of the meters (GUI tab titles, plot titles and the
+# .vszh5 dataset names; same names as the Grafana dashboard and the admin tool).
+# A meter not listed here is shown by its IP only.
+METER_NAMES: Dict[str, str] = {
+    "10.16.130.50": "East Feeder and 40ft",
+    "10.16.130.51": "GBT",
+    "10.16.130.52": "20m and 85-1 and Interferometer",
+    "10.16.130.53": "140ft",
+    "10.16.130.54": "Main Site Feeder",
+}
 # URL of one table page. {ip} and {page} are substituted. Change only for a
 # proxy / port forward / test emulator, e.g. "http://{ip}:8080/{page}".
 METER_URL_TEMPLATE = "http://{ip}/{page}"
@@ -877,6 +915,24 @@ def _veusz_safe(name: str) -> str:
     """
     s = name.replace(" ", "_").replace(".", "_").replace("/", "_")
     return re.sub(r"[^\w]", "", s)[:64]
+
+
+def meter_label(ip: str) -> str:
+    """'10.16.130.51  GBT' (IP and display name, like the admin tool's IP list)."""
+    name = METER_NAMES.get(ip, "")
+    return f"{ip}  {name}" if name else ip
+
+
+def meter_short(ip: str) -> str:
+    """Name usable in a dataset name: 'GBT', 'Main_Site_Feeder'; the last octet if unnamed."""
+    return _ident(METER_NAMES.get(ip, "")) if METER_NAMES.get(ip) else f"m{_octet(ip)}"
+
+
+def _unit_suffix(unit: str) -> str:
+    """'_A', '_kW', '_pct' ... for a dataset name ('' for no unit)."""
+    text = {"%": "pct", "°": "deg", "\u00b0": "deg"}.get(unit, unit or "")
+    text = text.replace("%", "pct").replace("°", "deg").replace("/", "per")
+    return f"_{_ident(text)}" if text.strip() else ""
 
 
 def _safe_ip(ip: str) -> str:
@@ -1345,7 +1401,10 @@ def poll_all_devices(
                 ok = html is not None and "error" not in parsed.get("_meta", {})
                 if ok and mode == "shadow" and reader is not None and _compare_rows is not None:
                     try:                       # 1.8.0 shadow: web stored, CSP compared
-                        _shadow_log(ip, page, tname, _compare_rows(_web_row_texts(html), reader.page_rows(page)))
+                        _spec = reader.map["pages"].get(str(page), {}) if hasattr(reader, "map") else {}
+                        _known = {e["index"]: e["known_diff"] for e in _spec.get("rows", []) if e.get("known_diff")}
+                        _shadow_log(ip, page, tname, _compare_rows(_web_row_texts(html), reader.page_rows(page),
+                                                                   _LIVE_REL.get(int(page), 0.02), _known))
                     except Exception as exc:   # noqa: BLE001
                         logger.warning("shadow CSP %s page %d: %s", ip, page, exc)
                         reader = None
@@ -2732,6 +2791,72 @@ def _unique_name(base: str, used: Set[str]) -> str:
     return name
 
 
+#: 1.9.1: parameter names that occur in several tables always carry the table name.
+_GENERIC_PARAMS = {"date", "time", "elapsed time"}
+
+
+def _table_short(tname: str) -> str:
+    """'Voltage_Current_Table' -> 'Voltage_Current' (dataset / page names)."""
+    return _ident(tname.replace("_Table", ""))
+
+
+def _legend_time_name(ip: str, tname: str, used: Set[str]) -> str:
+    """Time axis of one table: GBT_Voltage_Current_datetime (unique in ``used``)."""
+    return _unique_name(f"{meter_short(ip)}_{_table_short(tname)}_datetime", used)
+
+
+def _legend_param_name(ip: str, tname: str, param: str, unit: str, used: Set[str]) -> str:
+    """Legend-style dataset name: <meter>_<parameter>_<unit>, e.g. GBT_L1_Current_A.
+
+    The table is inserted (GBT_Real_Time_Power_Time) when the parameter name is
+    generic (Date, Time) or already used by another table of this meter.
+    """
+    base = f"{meter_short(ip)}_{_ident(param)}{_unit_suffix(unit)}"
+    if base in used or str(param).strip().lower() in _GENERIC_PARAMS:
+        base = f"{meter_short(ip)}_{_table_short(tname)}_{_ident(param)}{_unit_suffix(unit)}"
+    return _unique_name(base, used)
+
+
+def _vszh5_rename_to_legend(app: Any, ip: str, index: Dict[str, Any]) -> int:
+    """1.9.1: give the datasets of an EXISTING document their legend-style names.
+
+    Documents written by 1.8.0 and earlier use '51_<table>_<param>' names.
+    Every dataset of the index is renamed in place (no data copied; needs
+    vszh5_writer >= 0.0.33, VeuszAppender.rename) and the index updated.  Returns the number of
+    renamed datasets (0 when nothing to do or the writer is too old).
+    """
+    if index.get("names") == "legend" or not hasattr(app, "rename"):
+        return 0
+    renamed = 0
+    current = set(app.names())
+    planned: Set[str] = set()
+    for tname, tinfo in sorted(index.get("tables", {}).items(), key=lambda kv: _table_order(kv[0])):
+        moves: List[Tuple[str, str, Optional[str]]] = []          # (old, new, param or None)
+        if tinfo.get("dt") and app.has(tinfo["dt"]):
+            moves.append((tinfo["dt"], _legend_time_name(ip, tname, planned), None))
+        for param, old in tinfo.get("params", {}).items():
+            if app.has(old):
+                new = _legend_param_name(ip, tname, param, tinfo.get("units", {}).get(param, ""), planned)
+                moves.append((old, new, param))
+        for old, new, param in moves:
+            if old == new:
+                continue
+            if new in current:                    # occupied by an unrelated dataset: keep the old name
+                planned.discard(new)
+                planned.add(old)
+                continue
+            app.rename(old, new)
+            current.discard(old)
+            current.add(new)
+            if param is None:
+                tinfo["dt"] = new
+            else:
+                tinfo["params"][param] = new
+            renamed += 1
+    index["names"] = "legend"
+    return renamed
+
+
 def _veusz_seconds(vw: Any, epochs: Sequence[float], cfg: Dict[str, Any]) -> Any:
     """Unix times -> Veusz date seconds, local wall clock (DST-aware) or UTC."""
     values = np.asarray(epochs, dtype=float)
@@ -2743,7 +2868,6 @@ def _veusz_seconds(vw: Any, epochs: Sequence[float], cfg: Dict[str, Any]) -> Any
 def _vszh5_document(vw: Any, ip: str, index: Dict[str, Any], cfg: Dict[str, Any]) -> str:
     """Veusz command script: per-table grid pages and per-unit overlay pages."""
     doc = vw.VszDoc(generator=f"ab_power_meter_monitor {__version__} ({ip})")
-    octet = _octet(ip)
     per_page = max(1, int(cfg.get("vszh5_panels_per_page", VSZH5_PANELS_PER_PAGE)))
     time_label = "UTC" if str(cfg.get("vszh5_time_axis", VSZH5_TIME_AXIS)).lower() == "utc" else "Local time"
     tables = sorted(index.get("tables", {}).items(), key=lambda kv: _table_order(kv[0]))
@@ -2755,11 +2879,12 @@ def _vszh5_document(vw: Any, ip: str, index: Dict[str, Any], cfg: Dict[str, Any]
             for param, dataset in chunk:
                 unit = tinfo.get("units", {}).get(param, "")
                 panels.append(vw.Panel(
-                    [vw.Trace(tinfo["dt"], dataset, "", marker="circle", marker_size="1.2pt")],
+                    [vw.Trace(tinfo["dt"], dataset, f"{meter_label(ip)}: {param}" + (f" [{unit}]" if unit else ""),
+                              marker="circle", marker_size="1.2pt")],
                     xlabel=time_label, ylabel=f"{param} [{unit}]" if unit else param, title=param,
                     xmode="datetime", x_autorange="exact", key=False))
-            vw.grid_page(doc, _ident(f"{octet}_{tname}_p{number}"), panels,
-                         title=f"{ip}   {tname}   ({number}/{len(chunks)})",
+            vw.grid_page(doc, _ident(f"{meter_short(ip)}_{_table_short(tname)}_p{number}"), panels,
+                         title=f"{meter_label(ip)}   {tname}   ({number}/{len(chunks)})",
                          columns=2, width="29.7cm", height="21cm")
     for group, substrings in VEUSZ_OVERLAY_GROUPS.items():
         traces = []
@@ -2767,10 +2892,12 @@ def _vszh5_document(vw: Any, ip: str, index: Dict[str, Any], cfg: Dict[str, Any]
             for param, dataset in tinfo.get("params", {}).items():
                 if any(s in param.lower() for s in substrings):
                     short = tname.replace("_Table", "").replace("_", " ")
-                    traces.append(vw.Trace(tinfo["dt"], dataset, f"{short}: {param}"))
+                    unit = tinfo.get("units", {}).get(param, "")
+                    traces.append(vw.Trace(tinfo["dt"], dataset, f"{METER_NAMES.get(ip, ip)} {short}: {param}"
+                                           + (f" [{unit}]" if unit else "")))
         if traces:
-            vw.xy_page(doc, _ident(f"{octet}_overlay_{group}"), traces,
-                       title=f"{ip}   Overlay: {group}", xlabel=time_label, ylabel=group,
+            vw.xy_page(doc, _ident(f"{meter_short(ip)}_overlay_{group}"), traces,
+                       title=f"{meter_label(ip)}   Overlay: {group}", xlabel=time_label, ylabel=group,
                        xmode="datetime", x_autorange="exact", key=True,
                        width="29.7cm", height="21cm")
     return doc.text()
@@ -2833,17 +2960,27 @@ def _vszh5_append_ip(vw: Any, ip: str, ip_batches: Dict, out_dir: str, cfg: Dict
         index = json.loads(raw) if raw else {}
         if not isinstance(index.get("tables"), dict):
             index = {"format": 1, "ip": ip, "tables": {}}
+        changed = raw is None
+        legacy = int(cfg.get("vszh5_legacy_names", VSZH5_LEGACY_NAMES))
+        if not legacy and index["tables"]:
+            moved = _vszh5_rename_to_legend(app, ip, index)
+            if moved:
+                logger.info("%s: %d dataset(s) renamed to legend-style names (e.g. %s_L1_Current_A).",
+                            os.path.basename(used_path), moved, meter_short(ip))
+                changed = True
+        elif not legacy:
+            index["names"] = "legend"
         used: Set[str] = set(app.names())
         for tinfo in index["tables"].values():
             used.add(tinfo.get("dt", ""))
             used.update(tinfo.get("params", {}).values())
-        changed = raw is None
         for key, batch in ip_batches.items():
             tname = batch["tname"]
             tinfo = index["tables"].get(tname)
             if tinfo is None or not app.has(tinfo.get("dt", "")):
-                tinfo = {"dt": _unique_name(f"{octet}_dt_{_ident(tname)}", used),
-                         "params": {}, "units": {}}
+                dt_name = _unique_name(f"{octet}_dt_{_ident(tname)}", used) if legacy else \
+                    _legend_time_name(ip, tname, used)
+                tinfo = {"dt": dt_name, "params": {}, "units": {}}
                 app.create_date(tinfo["dt"], tags=(f"dev_{octet}", _ident(tname)))
                 index["tables"][tname] = tinfo
                 changed = True
@@ -2858,7 +2995,11 @@ def _vszh5_append_ip(vw: Any, ip: str, ip_batches: Dict, out_dir: str, cfg: Dict
                 values = [float("nan") if v is None else float(v) for v in batch["columns"][param]]
                 dataset = tinfo["params"].get(param)
                 if dataset is None or not app.has(dataset):
-                    dataset = _unique_name(f"{octet}_{_ident(tname)}_{_ident(param)}", used)
+                    # 1.8.1 / 1.9.1: names like the plot legend - <meter>_<parameter>_<unit>,
+                    # e.g. GBT_L1_Current_A (table added for Date / Time and name clashes).
+                    unit = batch["units"].get(param, "")
+                    dataset = _unique_name(f"{octet}_{_ident(tname)}_{_ident(param)}", used) if legacy \
+                        else _legend_param_name(ip, tname, param, unit, used)
                     app.create_1d(dataset, values, prefix_nan=start,
                                   tags=(f"dev_{octet}", _ident(tname)))
                     tinfo["params"][param] = dataset
@@ -3722,6 +3863,7 @@ def default_config() -> Dict[str, Any]:
         "vszh5_max_file_mb": VSZH5_MAX_FILE_MB,
         "vszh5_time_axis": VSZH5_TIME_AXIS,
         "vszh5_panels_per_page": VSZH5_PANELS_PER_PAGE,
+        "vszh5_legacy_names": VSZH5_LEGACY_NAMES,
         "vszh5_file_locking": VSZH5_FILE_LOCKING,
         "output_base_dir": OUTPUT_BASE_DIR,
         "fits_dir": _follow_base(FITS_DIR, "fits"),
@@ -3923,10 +4065,10 @@ def preview_plot_keys(ip_order: Optional[Sequence[str]] = None) -> List[Tuple[st
             names = sorted((t for t, s in tables.items() if s["columns"] and s["timestamps_local"]),
                            key=_table_order)
             for tname in names:
-                keys.append((ip, tname, None, f"{ip} — {tname}"))
+                keys.append((ip, tname, None, f"{meter_label(ip)} — {tname}"))
             for group, substrings in VEUSZ_OVERLAY_GROUPS.items():
                 if any(any(s in p.lower() for s in substrings) for t in names for p in tables[t]["columns"]):
-                    keys.append((ip, None, group, f"{ip} — Overlay: {group}"))
+                    keys.append((ip, None, group, f"{meter_label(ip)} — Overlay: {group}"))
     return keys
 
 
@@ -4479,6 +4621,7 @@ def launch_gui(initial_switches: Dict[str, Any], initial_figures: Optional[List[
             self._close_asked = False
             self._build_menu()
             self._build_central()
+            self._install_help()                   # 1.9.0: pop-up help on every control
             self.setStatusBar(QStatusBar())
             self.statusBar().showMessage("Ready - choose options and press Poll Now or Start Auto.")
             # Log records from every thread arrive through the bridge (queued).
@@ -4514,9 +4657,16 @@ def launch_gui(initial_switches: Dict[str, Any], initial_figures: Optional[List[
             self._act_theme.triggered.connect(lambda: self._apply_theme(not self._dark_mode))
             view_menu.addAction(self._act_theme)
             help_menu = bar.addMenu("&Help")
+            # 1.9.0: What's This mode - click any control afterwards for its full description
+            whats = QAction("&What's This? (then click a control)", self)
+            whats.setShortcut("Shift+F1")
+            whats.triggered.connect(lambda: QtWidgets.QWhatsThis.enterWhatsThisMode())
+            help_menu.addAction(whats)
             about = QAction("&About", self)
             about.triggered.connect(self._show_about)
             help_menu.addAction(about)
+            for menu in (file_menu, view_menu, help_menu):
+                menu.setToolTipsVisible(True)
 
         def _build_central(self) -> None:
             splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -4696,6 +4846,130 @@ def launch_gui(initial_switches: Dict[str, Any], initial_figures: Optional[List[
                                             self._btn_save, self._btn_flush, self._btn_veusz)):
                 grid.addWidget(button, index // 3, index % 3)
             return box
+
+        # ---------------------------------------------------------------
+        # %%% Pop-up help (1.9.0)
+        # ---------------------------------------------------------------
+        def _install_help(self) -> None:
+            """Tool tip + What's This text on every control, label, button and menu entry.
+
+            The texts say what the control is, what it is used for and how to
+            use it; they are also shown by Help > What's This (Shift+F1).
+            """
+            widgets = {
+                "_le_ips": "IP list: the meters polled, comma-separated full IP addresses "
+                           "(e.g. 10.16.130.51, 10.16.130.54). Duplicates are removed. A meter that does "
+                           "not answer is skipped quickly and retried on the next poll. Tabs are named "
+                           "'IP  name' from METER_NAMES.",
+                "_spin_period": "Sample period: seconds from the start of one poll of all meters to the "
+                                "start of the next (5 ... 3600 s). One poll reads 11 tables per meter, in "
+                                "parallel across meters (about 0.5 s per meter over CSP, 1.5 s over the "
+                                "web pages).",
+                "_spin_retries": "HTTP retries: how often a web page that fails is requested again within "
+                                 "one poll (web data source, and the web fallback of the CSP source).",
+                "_spin_delay": "HTTP retry delay: seconds between those retries.",
+                "_spin_fails": "Stop after N all-failed polls: Start Auto stops by itself after this many "
+                               "polls in a row in which NO meter answered (network down). 0 = never stop.",
+                "_spin_full": "FITS / XLSX every N polls: these two formats are rewritten as whole files, "
+                              "so they are written only every N polls (0 = only at a RAM flush, Save Now "
+                              "and Stop). CSV, Markdown and .vszh5 are appended every poll.",
+                "_le_out": "Output root folder: csv/, logs/, veusz/, fits/, xlsx/ and spill/ are created "
+                           "inside it. Type a path or use Browse.",
+                "_cb_flush": "Automatic RAM flush: when one of the limits below is reached, every enabled "
+                             "output is written and the in-memory rows are freed (the newest rows stay "
+                             "for the plots). Keep it on for long runs.",
+                "_spin_pct": "System RAM limit: flush when the whole computer's memory use exceeds this "
+                             "percentage.",
+                "_spin_store": "Store limit: flush when the rows held in memory by this program exceed "
+                               "this many MB.",
+                "_spin_rss": "Process RSS limit: flush when this program's resident memory exceeds this "
+                             "many MB (0 = off).",
+                "_spin_keep": "Keep after flush: newest rows per table kept in memory after a flush so "
+                              "the plots stay continuous. They are already on disk.",
+                "_cb_spill": "Spill to pickle: when no output format is enabled, a flush writes the rows "
+                             "to spill/*.pkl instead of dropping them.",
+                "_cb_return_os": "Return freed memory to the OS after a flush (Linux malloc_trim, Windows "
+                                 "heap decommit), so Task Manager / top shows the drop.",
+                "_cb_trim_ws": "Windows only: also empty the working set; physical RAM goes back to "
+                               "Windows at once, pages fault back in when used.",
+                "_lbl_memory": "Memory now: system RAM %, rows held in memory (MB) and this program's "
+                               "RSS, refreshed every 5 s.",
+                "_btn_poll": "Poll Now: read every meter once and write the enabled outputs.",
+                "_btn_start": "Start Auto: poll every 'Sample period' seconds until Stop (or the "
+                              "all-failed limit).",
+                "_btn_stop": "Stop: finish the current page, then write every output (final writes) "
+                             "and stop polling.",
+                "_btn_save": "Save Now: write every enabled output now, including FITS and XLSX.",
+                "_btn_flush": "Flush RAM Now: write every enabled output, then free the in-memory rows "
+                              "(the newest rows stay for the plots).",
+                "_btn_veusz": "Open in Veusz: bring the .vszh5 documents up to date and open them in "
+                              "Veusz (set VEUSZ_EXE if Veusz is not found).",
+                "_console": "Status console: the newest log lines (INFO and above) of this run; the full "
+                            "log is logs/ab_monitor.log when that output is enabled.",
+                "_tab_widget": "One tab per meter ('IP  name'), with plots of every parameter. Tabs "
+                               "appear after the first successful poll of a meter.",
+                "_placeholder": "No data yet: press Poll Now or Start Auto.",
+            }
+            for attr, text in widgets.items():
+                widget = getattr(self, attr, None)
+                if widget is not None:
+                    widget.setToolTip(text)
+                    widget.setWhatsThis(text)
+            outputs = {
+                "enable_csv": "CSV: one file per meter and table (csv/ABMeter_<ip>_<table>.csv), one row "
+                              "appended every poll. Opens in Excel; easiest for scripts.",
+                "enable_log_append": "Markdown log tables: logs/ABMeter_<ip>_<table>.md, one row per poll; "
+                                     "readable in any text editor or Obsidian.",
+                "enable_veusz": "Veusz .vszh5: one HDF5 document per meter (veusz/ABMeter_<ip>.vszh5) "
+                                "with ready-made pages; datasets are named like the legend, e.g. "
+                                "GBT_L1_Current_A. Open with 'Open in Veusz'.",
+                "veusz_append_every_cycle": "Append the .vszh5 every poll (else only at a flush, Save Now "
+                                            "or Stop). Off = less disk activity.",
+                "enable_fits": "FITS: astronomy table format, one HDU per table; rewritten every 'FITS/XLSX "
+                               "every N polls'.",
+                "enable_xlsx": "Excel XLSX workbook per meter, one sheet per table; rewritten like FITS.",
+                "enable_log_file": "ab_monitor.log: the full program log in logs/ (rotated).",
+                "append_files": "Append to existing files: continue the files of an earlier run. Off = "
+                                "start fresh files (the old ones are moved aside, never deleted).",
+            }
+            for key, text in outputs.items():
+                box = self._cb.get(key)
+                if box is not None:
+                    box.setToolTip(text)
+                    box.setWhatsThis(text)
+            labels = {
+                "IP list (comma-separated):": widgets["_le_ips"],
+                "Sample period (s):": widgets["_spin_period"],
+                "HTTP retries / delay (s):": widgets["_spin_retries"] + " " + widgets["_spin_delay"],
+                "Stop after N all-failed polls:": widgets["_spin_fails"],
+                "FITS/XLSX every N polls:": widgets["_spin_full"],
+                "Output root folder:": widgets["_le_out"],
+                "System RAM limit:": widgets["_spin_pct"],
+                "Store limit:": widgets["_spin_store"],
+                "Process RSS limit:": widgets["_spin_rss"],
+                "Keep after flush (rows):": widgets["_spin_keep"],
+                "Browse …": "Browse: choose the output root folder.",
+            }
+            for widget in self.findChildren(QWidget):
+                text = widget.text() if hasattr(widget, "text") and callable(widget.text) else ""
+                if text in labels and not widget.toolTip():
+                    widget.setToolTip(labels[text])
+                    widget.setWhatsThis(labels[text])
+                elif isinstance(text, str) and text.startswith("Status console"):
+                    widget.setToolTip(widgets["_console"])
+            for group in self.findChildren(QGroupBox):
+                group.setToolTip({"Devices and timing": "Which meters are polled and how often.",
+                                  "Outputs": "Which files are written (all can run together).",
+                                  "Memory protection": "Keeps long runs from filling the RAM: flush "
+                                                       "limits and what happens at a flush."}.get(group.title(), ""))
+            menu_tips = {"&Save Now": widgets["_btn_save"], "&Flush RAM Now": widgets["_btn_flush"],
+                         "Open &output folder": "Open the output root folder in the file manager.",
+                         "&Quit": "Quit: stop polling (final writes first) and close.",
+                         "&About": "Version, author and references."}
+            for action in self.findChildren(QAction):
+                if action.text() in menu_tips:
+                    action.setToolTip(menu_tips[action.text()])
+            self._act_theme.setToolTip("Switch between the dark and the light display theme.")
 
         # ---------------------------------------------------------------
         # %%% Configuration from the widgets
@@ -5023,8 +5297,8 @@ def launch_gui(initial_switches: Dict[str, Any], initial_figures: Optional[List[
                         view=LIVE_PLOT_DEFAULT_VIEW, window_s=int(LIVE_PLOT_WINDOW_SEC),
                         max_points=int(LIVE_PLOT_MAX_POINTS))
                     self._panels[ip] = panel
-                    self._tab_widget.insertTab(position, panel, f"Meter {ip}")
-                    self._tab_widget.setTabToolTip(position, f"Meter {ip}: one plot per unit; "
+                    self._tab_widget.insertTab(position, panel, meter_label(ip))
+                    self._tab_widget.setTabToolTip(position, f"Meter {meter_label(ip)}: one plot per unit; "
                                                              "crosshair, zoom and pan")
             if not wanted and self._tab_widget.indexOf(self._placeholder) < 0:
                 self._tab_widget.addTab(self._placeholder, "Waiting …")

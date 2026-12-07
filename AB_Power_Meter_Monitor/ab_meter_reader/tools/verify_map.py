@@ -51,7 +51,7 @@ from typing import Any, Dict, List, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from ab_meter_reader.compare import compare_rows, summary  # noqa: E402
+from ab_meter_reader.compare import LIVE_PAGES_REL, compare_rows, summary  # noqa: E402
 from ab_meter_reader.source_csp import MeterReader  # noqa: E402
 
 __version__ = "0.0.1"
@@ -83,7 +83,9 @@ def verify(ip: str, cycles: int, template: str, interval: float, map_path: str =
                 try:
                     w = web_rows(ip, page, template=template)
                     c = reader.page_rows(page)
-                    rows = compare_rows(w, c)
+                    spec = reader.map["pages"][str(page)] if hasattr(reader, "map") else {"rows": []}
+                    known = {e["index"]: e["known_diff"] for e in spec.get("rows", []) if e.get("known_diff")}
+                    rows = compare_rows(w, c, LIVE_PAGES_REL.get(int(page), 0.02), known)
                     cyc[str(page)] = {"rows": rows, "summary": summary(rows)}
                 except Exception as exc:                          # noqa: BLE001
                     cyc[str(page)] = {"error": "{0}: {1}".format(type(exc).__name__, exc)}

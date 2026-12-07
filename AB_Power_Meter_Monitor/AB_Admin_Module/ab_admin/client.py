@@ -10,12 +10,12 @@
 ===============================================================================
  Title          : AB Power Meter Admin - client
  Filename       : ab_admin/client.py
- Version        : 0.1.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.5.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-03
- Modified       : 2026-12-03
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12 (standard library only)
  Requires       : ab_admin.pccc, .transport_csp, .codec, .schema_pm2, .safety
  Licence        : GPL-3.0-or-later (GNU General Public License v3.0 or later)
@@ -48,6 +48,13 @@ REVISION HISTORY
 0.0.1  2026-12-03  First internal draft.
 0.0.2  2026-12-03  Verified on Python 3.7.12 (header only; code unchanged).
 0.1.0  2026-12-04  DEFAULT_MAX_BYTES 236: every monitor table in one reply.
+0.4.0  2026-12-07  Real-meter findings 2026-12-04/06: the site cards count offsets from 1,
+                   so element_base defaults to the measured/registry value (0).  With
+                   base 1 the N30 status read returned elements 35-36 (GP status bits +
+                   block id), which caused the false 'wrong password' rejections.
+                   detect_element_base() / ensure_element_base() before every write;
+                   N30 words read before and after; block_name(); per-meter passwords.
+0.5.0  2026-12-07  last_write_epoch: PC time at which the meter received the last write.
 ===============================================================================
 """
 
@@ -63,11 +70,11 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from . import codec, pccc, safety
+from . import codec, pccc, registry, safety
 from .schema_pm2 import (SETPOINT_ACTIONS_CRITICAL, TABLES, Field, Table, get_table)
 from .transport_csp import CspError, CspTransport
 
-__version__ = "0.1.0"
+__version__ = "0.5.0"
 
 logger = logging.getLogger("ABAdmin.client")
 
@@ -241,6 +248,16 @@ def field_tier(table: Table, fld: Field, new_value: Any) -> int:
     return tier
 
 
+def block_name(size_id: int) -> str:
+    """Table of a N30 'Block Write Error Block Size ID' (= the table's element count).
+
+    1403-IN001A Table B.30 reports the SIZE of the rejected block; the
+    sizes of the writable tables identify the table.
+    """
+    names = [t.key for t in TABLES.values() if t.access in ("RW", "W") and t.n_elements == int(size_id)]
+    return "/".join(names) if names else "unknown table"
+
+
 # %% ===========================================================================
 #    CLIENT
 # =============================================================================
@@ -253,9 +270,10 @@ class MeterAdminClient:
         Meter address.
     port : int
         CSP port (2222).
-    element_base : int
-        Manual element number that maps to PCCC element 0 (1 by default;
-        see schema_pm2 "ELEMENT NUMBERING").
+    element_base : int, optional
+        Manual element number that maps to PCCC element 0.  None (default)
+        takes the value measured for this meter (registry), else 0: the site
+        1403-NENET cards number offsets from 1 (registry.py DESCRIPTION).
     max_bytes : int
         Largest read reply requested (bytes, <= 236).
     timeout, connect_timeout : float
@@ -268,13 +286,16 @@ class MeterAdminClient:
         Injected transport (tests).
     """
 
-    def __init__(self, ip: str, port: int = 2222, element_base: int = 1, max_bytes: int = DEFAULT_MAX_BYTES,
-                 timeout: float = 10.0, connect_timeout: float = 15.0, lsap_control: int = 0x05,
-                 min_interval_s: float = 0.1, transport: Optional[CspTransport] = None) -> None:
+    def __init__(self, ip: str, port: int = 2222, element_base: Optional[int] = None,
+                 max_bytes: int = DEFAULT_MAX_BYTES, timeout: float = 10.0, connect_timeout: float = 15.0,
+                 lsap_control: int = 0x05, min_interval_s: float = 0.1,
+                 transport: Optional[CspTransport] = None) -> None:
         if not 4 <= max_bytes <= pccc.MAX_DATA_BYTES:
             raise ValueError("max_bytes must be 4 ... {0}".format(pccc.MAX_DATA_BYTES))
         self.ip = ip
-        self.element_base = int(element_base)
+        self.last_write_epoch: Optional[float] = None
+        # 0.4.0: None -> the measured base from the registry, else 0 (site cards)
+        self.element_base = registry.element_base(ip) if element_base is None else int(element_base)
         self.max_bytes = int(max_bytes)
         self.link = transport or CspTransport(ip, port, connect_timeout=connect_timeout, reply_timeout=timeout,
                                               lsap_control=lsap_control, min_interval_s=min_interval_s)
@@ -346,8 +367,11 @@ class MeterAdminClient:
         payload = pccc.pack_floats(values) if tbl.ftype == "F" else pccc.pack_words(values)
         if len(payload) > pccc.MAX_DATA_BYTES:
             raise ValueError("{0}: block of {1} bytes exceeds one PCCC write".format(tbl.key, len(payload)))
+        t0 = time.time()
         self.link.request(pccc.build_slc_write, tbl.file_no, tbl.ftype, self.pccc_element(first), payload,
                           retry=False)
+        # 0.5.0: PC time at which the meter received the last write (send + half the round trip)
+        self.last_write_epoch = t0 + 0.5 * (time.time() - t0)
 
     # -------------------------------------------------------------------------
     # %%% Reading
@@ -382,6 +406,67 @@ class MeterAdminClient:
             except (pccc.PcccError, CspError, OSError, ValueError) as exc:
                 out[key] = exc
         return out
+
+    # -------------------------------------------------------------------------
+    # %%% Element base (0.4.0)
+    # -------------------------------------------------------------------------
+    #: Element bases verified in this process {ip: base}.
+    _verified_bases: Dict[str, int] = {}
+
+    def _base_key(self) -> str:
+        """Cache key: ip:port (tests run several emulators on one address)."""
+        return "{0}:{1}".format(self.ip, getattr(self.link, "port", ""))
+
+    def _read_at(self, tbl: Table, offset: int, count: int) -> List[Any]:
+        """Raw read at a PCCC offset (no element-base conversion)."""
+        size = pccc.ELEMENT_BYTES[tbl.ftype]
+        reply = self.link.request(pccc.build_slc_read, tbl.file_no, tbl.ftype, int(offset), count * size)
+        vals = pccc.unpack_floats(reply.data) if tbl.ftype == "F" else pccc.unpack_words(reply.data)
+        return list(vals[:count])
+
+    def detect_element_base(self, save: bool = True) -> Optional[int]:
+        """Measure how the card numbers elements (READ ONLY, 2 small reads).
+
+        Reads N30 from offset 0 (whole table) and then 2 elements at offset 5.
+        N30 elements 5, 6, 7 are Bulletin (1403), FRN and Options - distinct
+        constants.  Offset 5 returning elements 5, 6 means the card counts
+        from 1 (element_base 0, the site cards); returning 6, 7 means it counts
+        from 0 (element_base 1).  Returns None if neither matches.
+        """
+        tbl = get_table("N30")
+        whole = self._read_at(tbl, 0, min(tbl.n_elements, self.max_bytes // 2))
+        part = self._read_at(tbl, 5, 2)
+        base: Optional[int] = None
+        if [int(v) for v in part] == [int(v) for v in whole[4:6]] and whole[4] != whole[5]:
+            base = 0
+        elif [int(v) for v in part] == [int(v) for v in whole[5:7]] and whole[5] != whole[6]:
+            base = 1
+        if base is not None:
+            MeterAdminClient._verified_bases[self._base_key()] = base
+            if save:
+                try:
+                    registry.update(self.ip, element_base=base, element_base_checked=safety.utc_iso())
+                except OSError as exc:                       # registry is a convenience
+                    logger.warning("registry not updated: %s", exc)
+        return base
+
+    def ensure_element_base(self) -> int:
+        """Verify the element base once per process before the first write.
+
+        A different measured base replaces the configured one (logged); an
+        undecidable result refuses the write (SafetyError).
+        """
+        known = MeterAdminClient._verified_bases.get(self._base_key())
+        if known is None:
+            known = self.detect_element_base()
+            if known is None:
+                raise safety.SafetyError("{0}: element base could not be verified - write refused "
+                                         "(run 'probe' / 'offsets')".format(self.ip))
+        if known != self.element_base:
+            logger.warning("%s: element base %s configured, %s measured - using %s",
+                           self.ip, self.element_base, known, known)
+            self.element_base = known
+        return known
 
     def block_write_status(self) -> List[int]:
         """N30 elements 36, 37: [block size id, parameter number]; [0, 0] = last write OK."""
@@ -469,6 +554,7 @@ class MeterAdminClient:
         policy.check(plan.tier)                                 # raises before anything is sent
         if plan.ip != self.ip:
             raise safety.SafetyError("plan is for {0}, client is connected to {1}".format(plan.ip, self.ip))
+        password = safety.resolve_password(password, self.ip)  # 0.4.0: int or per-meter book
         if tbl.password_element is not None:
             if password is None:
                 raise safety.SafetyError("{0} writes need the unit password".format(tbl.key))
@@ -476,8 +562,13 @@ class MeterAdminClient:
         audit_base = {"ip": self.ip, "table": tbl.key, "description": plan.description, "tier": plan.tier,
                       "changes": [{"param": c.param, "name": c.name, "old": c.old, "new": c.new}
                                   for c in plan.changes]}
+        self.ensure_element_base()                              # 0.4.0: never write at a wrong offset
         with safety.meter_lock(self.ip):
             backup_path: Optional[str] = None
+            try:                                                # 0.4.0: N30 error words BEFORE the write
+                status_before: Optional[List[int]] = self.block_write_status()
+            except (pccc.PcccError, CspError, OSError):
+                status_before = None
             if not plan.is_command:
                 # Stale-plan check: the table must still look exactly as when
                 # the plan was made (another tool or the Display Module may
@@ -509,10 +600,13 @@ class MeterAdminClient:
                 return safety.WriteResult(False, "write sent, but N30 could not be read: {0}".format(exc),
                                           backup_path=backup_path)
             if any(status):
-                safety.audit("write-rejected", write_status=status, backup=backup_path, **audit_base)
+                same = " (same words as before the write)" if status == status_before else ""
+                safety.audit("write-rejected", write_status=status, write_status_before=status_before,
+                             backup=backup_path, **audit_base)
                 return safety.WriteResult(False, "meter rejected the write: N30 block-write error "
-                                          "(block id {0}, parameter {1}) - wrong password or value out of "
-                                          "range".format(status[0], status[1]), status, backup_path=backup_path)
+                                          "(block size id {0} = {1}, parameter {2}){3} - wrong password or value "
+                                          "out of range".format(status[0], block_name(status[0]), status[1], same),
+                                          status, backup_path=backup_path)
             verified: Optional[bool] = None
             mismatches: List[str] = []
             if not plan.is_command:

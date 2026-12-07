@@ -10,12 +10,12 @@
 ===============================================================================
  Title          : AB Power Meter Admin - GUI
  Filename       : ab_admin_gui.py
- Version        : 0.3.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.6.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-03
- Modified       : 2026-12-03
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12
  Requires       : PySide6 (6.6.x on Python 3.8, any 6.x on 3.12) through the
                   Qt.py abstraction layer (falls back to qtpy, then plain
@@ -67,6 +67,17 @@ REVISION HISTORY
                    recording to .vszh5, Stop / Abort always releases the hold.
 0.3.0  2026-12-04  Meters tab: clock check (read only) and clock sync (T1) with
                    threshold and local / UTC.
+0.4.0  2026-12-07  Element base 'auto' (measured; writes re-check it); one client
+                   factory for every tab; 'Different password per meter' tick box;
+                   Waveform tab uses the tick boxes at capture time (remembered),
+                   settings re-read per capture, names in labels and legends;
+                   harmonic channel select + read; draggable column widths;
+                   'partial' explained in a tool tip; Qt.py multimedia warnings hidden.
+0.5.0  2026-12-07  View > Waveform time axis (capture / local ISO 8601 / UTC) for the live
+                   plots and the recording pages; exact redraw when a capture completes.
+0.6.0  2026-12-07  Pop-up help everywhere: every control, label, tab, menu entry, combo
+                   entry, column header and table cell has a tool tip / What's This text
+                   (what it is, what it is for, how to use it); Help > What's This (Shift+F1).
 ===============================================================================
 """
 
@@ -90,6 +101,33 @@ from typing import Any, Callable, Dict, List, Optional  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 os.environ.setdefault("QT_PREFERRED_BINDING", "PySide6")
+
+
+class _QtPyWarningFilter:
+    """0.4.0: hide Qt.py's harmless 'ImportError(QtMultimedia...)' start-up lines.
+
+    Qt.py tries every Qt module; PySide6 wheels without the multimedia DLLs
+    print two warnings that mean nothing for this GUI.  Everything else on
+    stderr passes through unchanged.
+    """
+
+    def __init__(self, stream: Any) -> None:
+        self.stream = stream
+
+    def write(self, text: str) -> int:
+        if "Qt.py [warning]" in text and "QtMultimedia" in text:
+            return len(text)
+        return self.stream.write(text)
+
+    def flush(self) -> None:
+        self.stream.flush()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stream, name)
+
+
+_stderr = sys.stderr
+sys.stderr = _QtPyWarningFilter(_stderr)    # type: ignore[assignment]
 try:                                        # preferred: Qt.py abstraction layer
     from Qt import QtCore, QtGui, QtWidgets  # type: ignore
     QT_LAYER = "Qt.py"
@@ -101,24 +139,24 @@ except ImportError:                         # fall-backs: qtpy, then PySide6 its
     except ImportError:
         from PySide6 import QtCore, QtGui, QtWidgets  # type: ignore
         QT_LAYER = "PySide6"
+finally:
+    sys.stderr = _stderr
 
 QAction = getattr(QtGui, "QAction", None) or getattr(QtWidgets, "QAction")   # Qt6 / Qt5 location
 Signal = getattr(QtCore, "Signal", None) or getattr(QtCore, "pyqtSignal")
 
 from ab_admin import __version__ as PKG_VERSION  # noqa: E402
-from ab_admin import clocksync, commands, compare, diag, safety, waveform  # noqa: E402
-from ab_admin.client import MeterAdminClient, TableReading  # noqa: E402
-from ab_admin.schema_pm2 import TABLES, TIER_NAMES, MINMAX_PARAMETERS, get_table  # noqa: E402
+from ab_admin import clocksync, commands, compare, diag, gui_help, registry, safety, waveform  # noqa: E402
+from ab_admin.client import MeterAdminClient, TableReading, block_name  # noqa: E402
+from ab_admin.schema_pm2 import HARMONIC_CHANNEL, TABLES, TIER_NAMES, MINMAX_PARAMETERS, get_table  # noqa: E402
 from ab_admin.transport_csp import probe_ports  # noqa: E402
 
-__version__ = "0.3.0"
+__version__ = "0.6.0"
 
 logger = logging.getLogger("ABAdmin.gui")
 
 #: Site meters (same names as the Grafana dashboard).
-SITE_METERS: Dict[str, str] = {"10.16.130.50": "East Feeder and 40ft", "10.16.130.51": "GBT",
-                               "10.16.130.52": "20m and 85-1 and Interferometer", "10.16.130.53": "140ft",
-                               "10.16.130.54": "Main Site Feeder"}
+SITE_METERS: Dict[str, str] = registry.SITE_METERS   # 0.4.0: one list (ab_admin/registry.py)
 
 # %% ===========================================================================
 #    THEMES (dark = the monitor's palette; light = Qt Fusion default)
@@ -158,11 +196,27 @@ DARK_STYLE = """
     QCheckBox::indicator:checked { background-color: #89b4fa; border-color: #89b4fa; }
 """
 LIGHT_STYLE = ""
+#: Inventory status texts (Meters tab tool tip; 0.4.0).
+STATUS_HELP: Dict[str, str] = {
+    "ok": "Every source answered: web index page (MAC), web page 0 (exact PT/CT floats) and the data tables.",
+    "partial": "The data tables were read, but at least one web source failed (usually the index page with "
+               "the MAC address, which the card serves slowly). Values from the tables are valid; the MAC "
+               "column shows the last known MAC from the registry.",
+    "not connected": "Neither the web pages nor the data tables answered (meter off line or not yet installed)."}
 #: Text colour per tier in the tables (same in both themes).
 TIER_COLOUR = {1: "#2a7de1", 2: "#d08a00", 3: "#e64553"}
 #: Console colours per log level.
 LEVEL_COLOUR = {logging.DEBUG: "#7f849c", logging.INFO: "#4c8bf5", logging.WARNING: "#e5a50a",
                 logging.ERROR: "#e64553", logging.CRITICAL: "#ff0000"}
+
+
+def value_fill_first(rows: List[tuple], window: Any) -> bool:
+    """True the first time a table is shown WITH values (fit widths to the values once)."""
+    has_values = any(str(v) for _f, v in rows)
+    if has_values and not getattr(window, "_sized_with_values", False):
+        window._sized_with_values = True
+        return True
+    return False
 
 
 # %% ===========================================================================
@@ -214,18 +268,26 @@ class ConfirmDialog(QtWidgets.QDialog):
         self.ip_edit = QtWidgets.QLineEdit()
         self.ip_edit.setPlaceholderText("type {0}".format(plan.ip))
         form.addRow("Meter IP to confirm:", self.ip_edit)
+        self.ip_edit.setToolTip("Type the meter's IP exactly ({0}) to enable Execute - a guard against "
+                                "writing to the wrong meter.".format(plan.ip))
+        text.setToolTip("The write plan: every parameter with its old and new value, the table, the tier "
+                        "and warnings. Nothing has been sent yet.")
         self.pw_edit: Optional[QtWidgets.QLineEdit] = None
-        env_pw = os.environ.get(safety.ENV_PASSWORD)
+        env_pw = os.environ.get(safety.env_password_name(plan.ip)) or os.environ.get(safety.ENV_PASSWORD)
         if needs_password and not env_pw:
             self.pw_edit = QtWidgets.QLineEdit()
             self.pw_edit.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
             self.pw_edit.setPlaceholderText("0 ... 9999 (not stored)")
-            form.addRow("Unit password:", self.pw_edit)
+            self.pw_edit.setToolTip("Unit password of {0} (0 ... 9999, the same as on the Display Module). "
+                                    "Used for this write only, never stored or logged.".format(plan.ip))
+            form.addRow("Unit password ({0}):".format(plan.ip), self.pw_edit)
         elif needs_password:
             form.addRow("Unit password:", QtWidgets.QLabel("from {0}".format(safety.ENV_PASSWORD)))
         layout.addLayout(form)
         buttons = QtWidgets.QDialogButtonBox()
         self.ok_button = buttons.addButton("Execute", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.ok_button.setToolTip("Execute: send the write once (never retried), then read the meter's "
+                                  "write status and, for configuration tables, read back and compare.")
         buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.ok_button.setEnabled(False)
         buttons.accepted.connect(self.accept)
@@ -244,7 +306,7 @@ class ConfirmDialog(QtWidgets.QDialog):
     def take_password(self) -> Optional[int]:
         """Password as int (None if the table needs none); clears the field."""
         if self.pw_edit is None:
-            env = os.environ.get(safety.ENV_PASSWORD)
+            env = os.environ.get(safety.env_password_name(self.plan.ip)) or os.environ.get(safety.ENV_PASSWORD)
             return safety.validate_password(env) if env else None
         try:
             return safety.validate_password(self.pw_edit.text())
@@ -280,6 +342,7 @@ class AdminWindow(QtWidgets.QMainWindow):
         logging.getLogger("ABAdmin").setLevel(logging.INFO)
         self._build_menu()
         self._build_central(ip, port)
+        self._install_help()                         # 0.6.0: pop-up help on every control
         self.setStatusBar(QtWidgets.QStatusBar())
         self.statusBar().showMessage("Read only.  Choose a meter and press Read, or run the Probe first.")
         self._auto_timer = QtCore.QTimer(self)
@@ -307,7 +370,34 @@ class AdminWindow(QtWidgets.QMainWindow):
         self._act_theme = QAction("Switch to &Dark Theme", self)
         self._act_theme.triggered.connect(lambda: self.apply_theme(not self._dark))
         view_menu.addAction(self._act_theme)
+        # 0.5.0: x axis of the waveform plots and of the recording's Veusz pages
+        axis_menu = view_menu.addMenu("Waveform &time axis")
+        axis_menu.setToolTipsVisible(True)
+        self._axis_group = QtGui.QActionGroup(self) if hasattr(QtGui, "QActionGroup") else QtWidgets.QActionGroup(self)
+        self._axis_actions: Dict[str, Any] = {}
+        saved = str(QtCore.QSettings("NRAO-GBO", "AB-Power-Meter-Admin").value("wave/time_axis", "capture") or "capture")
+        for key, text in waveform.TIME_AXES.items():
+            act = QAction(text, self)
+            act.setCheckable(True)
+            act.setChecked(key == saved)
+            act.setToolTip({"capture": "x = seconds from the first sample of each capture (0 ... 0.23 s for type 0).",
+                            "local": "x = this PC's local date and time of every sample (NTP-disciplined PC "
+                                     "clock at the trigger, minus the pretrigger cycles), e.g. "
+                                     "2026-12-06T20:04:00.123-05:00.",
+                            "utc": "x = UTC date and time of every sample (same source as local time)."}[key])
+            act.triggered.connect(lambda _checked=False, k=key: self._set_time_axis(k))
+            self._axis_group.addAction(act)
+            axis_menu.addAction(act)
+            self._axis_actions[key] = act
+        self.time_axis = saved if saved in waveform.TIME_AXES else "capture"
         help_menu = bar.addMenu("&Help")
+        whats = QAction("&What's This? (then click a control)", self)
+        whats.setShortcut("Shift+F1")
+        whats.setToolTip("Click a control after this for its full description.")
+        whats.triggered.connect(lambda: QtWidgets.QWhatsThis.enterWhatsThisMode())
+        help_menu.addAction(whats)
+        for menu in (file_menu, view_menu, help_menu):
+            menu.setToolTipsVisible(True)
         for text, slot in (("&Safety tiers", self._show_tiers), ("&About", self._show_about)):
             action = QAction(text, self)
             action.triggered.connect(slot)
@@ -355,7 +445,13 @@ class AdminWindow(QtWidgets.QMainWindow):
         self.port_spin.setValue(port)
         form.addRow("CSP port:", self.port_spin)
         self.base_combo = QtWidgets.QComboBox()
-        self.base_combo.addItems(["1 (manual default)", "0"])
+        # 0.4.0: 'auto' = the base measured for this meter (registry); site cards = 0.
+        # Every write re-checks it on the meter (MeterAdminClient.ensure_element_base).
+        self.base_combo.addItem("auto (measured; site cards 0)", None)
+        self.base_combo.addItem("0", 0)
+        self.base_combo.addItem("1 (standard SLC)", 1)
+        self.base_combo.setToolTip("Element numbering of the card. The site 1403-NENET cards count offsets "
+                                   "from 1 (= element base 0); writes always verify it first.")
         form.addRow("Element base:", self.base_combo)
         self.bytes_spin = QtWidgets.QSpinBox()
         self.bytes_spin.setRange(8, 236)
@@ -382,6 +478,11 @@ class AdminWindow(QtWidgets.QMainWindow):
         self.tier_label = QtWidgets.QLabel("Read only - no writes possible.")
         self.tier_label.setWordWrap(True)
         access.addWidget(self.tier_label)
+        self.pw_per_meter = QtWidgets.QCheckBox("Different password per meter")
+        self.pw_per_meter.setToolTip("Off (default): one unit password for all meters.\nOn: one password per "
+                                     "meter (asked per meter, or from AB_ADMIN_PASSWORD_<ip with underscores>).\n"
+                                     "Passwords are never stored.")
+        access.addWidget(self.pw_per_meter)
         column.addWidget(access_box)
 
         buttons = QtWidgets.QGroupBox("Actions")
@@ -421,6 +522,16 @@ class AdminWindow(QtWidgets.QMainWindow):
         self.auto_spin.setValue(10)
         self.auto_spin.setSuffix(" s")
         row.addWidget(self.auto_spin)
+        # 0.4.0: harmonic tables F23-F28 need a channel selected first (N13, tier 1)
+        self.harm_combo = QtWidgets.QComboBox()
+        for number, name in HARMONIC_CHANNEL.items():
+            self.harm_combo.addItem(name, number)
+        self.harm_btn = QtWidgets.QPushButton("Select channel + read F23-F28 (T1)")
+        self.harm_btn.setToolTip("The harmonic tables read zero until a channel is selected with the N13 "
+                                 "'harmonic channel' command (tier 1, unit password).")
+        self.harm_btn.clicked.connect(self._read_harmonics)
+        row.addWidget(self.harm_combo)
+        row.addWidget(self.harm_btn)
         row.addStretch(1)
         self.btn_backup = QtWidgets.QPushButton("Backup table")
         self.btn_backup.clicked.connect(self._backup_current)
@@ -496,6 +607,7 @@ class AdminWindow(QtWidgets.QMainWindow):
         row.addStretch(1)
         layout.addLayout(row)
         self.log_table = QtWidgets.QTableWidget(0, 0)
+        self.log_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Interactive)
         layout.addWidget(self.log_table)
         return tab
 
@@ -505,6 +617,7 @@ class AdminWindow(QtWidgets.QMainWindow):
         self.diag_text = QtWidgets.QPlainTextEdit()
         self.diag_text.setReadOnly(True)
         layout.addWidget(self.diag_text)
+        self.diag_tab = tab
         return tab
 
     # 0.1.0: read-only inventory of every meter --------------------------------------
@@ -546,6 +659,7 @@ class AdminWindow(QtWidgets.QMainWindow):
         self.meters_table = QtWidgets.QTableWidget(0, len(self.METER_COLUMNS))
         self.meters_table.setHorizontalHeaderLabels(self.METER_COLUMNS)
         self.meters_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.meters_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Interactive)
         layout.addWidget(self.meters_table)
         note = QtWidgets.QLabel("MAC from the meter's web index page; ratios from the page-0 floats; wiring per "
                                 "1403-IN001A Fig. 4.3 (negative PF = lagging, not a fault). Saved to "
@@ -573,20 +687,20 @@ class AdminWindow(QtWidgets.QMainWindow):
                     QtWidgets.QMessageBox.StandardButton.Yes:
                 return
             try:
-                password = safety.get_password(lambda: self._ask_password())
+                password = self.passwords([ip for ip in ips if registry.clock_sync_allowed(ip)])
             except safety.SafetyError as exc:
                 QtWidgets.QMessageBox.warning(self, "Clock sync", str(exc))
                 return
 
         def work() -> List[Dict[str, Any]]:
-            return clocksync.run(ips, lambda ip: MeterAdminClient(
-                ip, port if ip == self.current_ip() else 2222, timeout=timeout, connect_timeout=min(5.0, timeout)),
-                policy, password, threshold, clock, execute=execute)
+            return clocksync.run(ips, self.make_client, policy, password, threshold, clock, execute=execute)
 
         def done(results: List[Dict[str, Any]]) -> None:
-            lines = ["{0:<15} {1:<26} before {2:<22} after {3}".format(
+            lines = ["{0:<15} {1:<26} before {2:<22} after {3}{4}".format(
                 r["ip"], r["action"], clocksync.skew_text(r.get("before", {}).get("skew_s")) if r.get("before") else "-",
-                clocksync.skew_text(r.get("after", {}).get("skew_s")) if r.get("after") else "-") for r in results]
+                clocksync.skew_text(r.get("after", {}).get("skew_s")) if r.get("after") else "-",
+                "   suggested trim {0:+.2f} s".format(r["suggested_trim_s"]) if r.get("suggested_trim_s") is not None
+                else "") for r in results]
             logger.info("Clock sync (%s):\n%s", "executed" if execute else "check only", "\n".join(lines))
             QtWidgets.QMessageBox.information(self, "Clock sync", "\n".join(lines))
 
@@ -603,8 +717,7 @@ class AdminWindow(QtWidgets.QMainWindow):
         port, timeout = self.port_spin.value(), self.timeout_spin.value()
 
         def work() -> List[Dict[str, Any]]:
-            return diag.inventory(ips, factory=lambda ip: MeterAdminClient(ip, port, timeout=timeout,
-                                                                         connect_timeout=min(5.0, timeout)))
+            return diag.inventory(ips, factory=self.make_client)
 
         self._run(work, self._fill_meters, "Inventory")
 
@@ -618,10 +731,19 @@ class AdminWindow(QtWidgets.QMainWindow):
                      r.get("n11_text", {}).get("oscillograph_type", ""), fmt(n30.get("master_module_frn")),
                      fmt(n30.get("device_id")), r.get("meter_clock", ""), r.get("clock_skew_text", ""),
                      r.get("wiring_text", "")]
+            cells[0] = registry.label(r["ip"])
             for j, text in enumerate(cells):
                 item = QtWidgets.QTableWidgetItem(str(text))
                 if j == 10 and str(text).startswith("CHECK"):
                     item.setForeground(QtGui.QColor("#d9534f"))
+                if j == 1:                               # 0.4.0: say WHY a meter is 'partial'
+                    item.setToolTip(STATUS_HELP.get(str(text), "") +
+                                    ("\n" + "\n".join(r.get("errors", [])) if r.get("errors") else ""))
+                else:                                    # 0.6.0: column meaning on every cell
+                    item.setToolTip(gui_help.METER_COLUMNS.get(self.METER_COLUMNS[j], "") +
+                                    ("\nSource: {0}".format(r.get("mac_source")) if j == 2 and r.get("mac_source")
+                                     else "") +
+                                    ("\nSkew {0} s".format(r.get("clock_skew_s")) if j == 9 else ""))
                 self.meters_table.setItem(i, j, item)
         self.meters_table.resizeColumnsToContents()
 
@@ -635,9 +757,12 @@ class AdminWindow(QtWidgets.QMainWindow):
         grid = QtWidgets.QGridLayout()
         grid.addWidget(QtWidgets.QLabel("Meters:"), 0, 0)
         self.wave_meter_boxes: Dict[str, Any] = {}
+        self._qsettings = QtCore.QSettings("NRAO-GBO", "AB-Power-Meter-Admin")
+        ticked = str(self._qsettings.value("wave/meters", "") or "").split(",")
         for i, ip in enumerate(self.SITE_IPS.split(",")):
-            box = QtWidgets.QCheckBox(ip)
-            box.setChecked(ip in ("10.16.130.51", "10.16.130.54"))
+            box = QtWidgets.QCheckBox(registry.label(ip))     # 0.4.0: name + IP; remembered ticks
+            box.setChecked(ip in ticked)
+            box.toggled.connect(self._wave_ticks_changed)
             self.wave_meter_boxes[ip] = box
             grid.addWidget(box, 0, 1 + i)
         self.wave_this_box = QtWidgets.QCheckBox("IP on the left")
@@ -708,10 +833,17 @@ class AdminWindow(QtWidgets.QMainWindow):
                 plot.addLegend(offset=(10, 10))
                 plot.setLabel("bottom", "Time", units="s")
             layout.addWidget(self.wave_plot, 1)
+            QtCore.QTimer.singleShot(0, self._apply_plot_axis)
         except Exception as exc:                                   # noqa: BLE001 - recording still works
             self._pg = None
             layout.addWidget(QtWidgets.QLabel("pyqtgraph not available ({0}) - recording only.".format(exc)), 1)
         return tab
+
+    def _wave_ticks_changed(self, *_: Any) -> None:
+        """Remember the ticked meters; settings read earlier no longer apply."""
+        ticked = [ip for ip, box in self.wave_meter_boxes.items() if box.isChecked()]
+        self._qsettings.setValue("wave/meters", ",".join(ticked))
+        self._wave_info = {}
 
     def _wave_ips(self) -> List[str]:
         ips = [ip for ip, box in self.wave_meter_boxes.items() if box.isChecked()]
@@ -720,8 +852,7 @@ class AdminWindow(QtWidgets.QMainWindow):
         return ips
 
     def _wave_factory(self, ip: str) -> MeterAdminClient:
-        port = self.port_spin.value() if ip == self.current_ip() else 2222
-        return MeterAdminClient(ip, port, timeout=self.timeout_spin.value(), connect_timeout=5.0)
+        return self.make_client(ip)
 
     def _wave_browse(self) -> None:
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Record to", self.wave_out.text(),
@@ -752,18 +883,20 @@ class AdminWindow(QtWidgets.QMainWindow):
                     lines.append("{0}: NOT USED - {1}".format(ip, i["error"]))
                 else:
                     st = i["settings"]
-                    lines.append("{0}: type {1} ({2}), fs {3:.6g} Hz{4}, capture: {5}".format(
-                        ip, st["oscillograph_type"], st["type_text"], st["fs_hz"],
-                        " (derived)" if st["fs_derived"] else "",
+                    lines.append("{0}: type {1} ({2}), fs {3}{4}, capture: {5}".format(
+                        ip, st["oscillograph_type"], st["type_text"], waveform.fs_text(st), "",
                         ", ".join("{0}={1}".format(waveform.CHANNELS[c], st["channels"][c]) for c in i["channels"])))
             self.wave_status.setText("\n".join(lines) or "No meter selected.")
 
         self._run(work, done, "Oscillograph settings")
 
     def _wave_start(self, scheduled: bool) -> None:
-        usable = {ip: i for ip, i in self._wave_info.items() if "error" not in i and i["channels"]}
-        if not usable:
-            self.wave_status.setText("Read settings first (and tick at least one available channel).")
+        # 0.4.0: the meters and channels are the tick boxes AT THIS MOMENT (0.3.x used the
+        # list from the last 'Read settings', which ignored later tick changes).
+        ips = self._wave_ips()
+        names = [n for n, box in self.wave_chan_boxes.items() if box.isChecked()]
+        if not ips or not names:
+            self.wave_status.setText("Tick at least one meter and one channel.")
             return
         try:
             self.policy().check(1)
@@ -772,27 +905,21 @@ class AdminWindow(QtWidgets.QMainWindow):
             return
         every_s = self.wave_every.value() * 60.0 if scheduled else 0.0
         count = self.wave_count.value() if scheduled else 1
-        text = ("Capture {0} on {1} meter(s): {2}\n\nEach capture sends N13 commands (tier 1): trigger, one "
-                "channel select per channel, release.\nRecording to {3}").format(
+        text = ("Capture {0} on {1} meter(s):\n{2}\nchannels {3}\n\nEach capture sends N13 commands (tier 1): "
+                "trigger, one channel select per channel, release.\nRecording to {4}").format(
             "{0} times every {1} min".format(count, self.wave_every.value()) if scheduled else "once now",
-            len(usable), ", ".join(usable), self.wave_out.text())
+            len(ips), "\n".join(registry.label(ip) for ip in ips), ", ".join(names), self.wave_out.text())
         if QtWidgets.QMessageBox.question(self, "Confirm waveform capture", text) != \
                 QtWidgets.QMessageBox.StandardButton.Yes:
             return
-        password = os.environ.get(safety.ENV_PASSWORD)
-        if password is None:
-            text, ok = QtWidgets.QInputDialog.getText(self, "Unit password", "Unit password (all meters):",
-                                                      QtWidgets.QLineEdit.EchoMode.Password)
-            if not ok:
-                return
-            password = text
         try:
-            pw = safety.validate_password(password)
+            pw = self.passwords(ips)
         except safety.SafetyError as exc:
             QtWidgets.QMessageBox.warning(self, "Waveform", str(exc))
             return
         policy = self.policy()
         out_path = self.wave_out.text()
+        axis = self.time_axis
         capture_no = int(self.wave_capture_combo.currentText())
         times = waveform.schedule_times(None, every_s or 1.0, count)
         self._wave_stop.clear()
@@ -805,23 +932,31 @@ class AdminWindow(QtWidgets.QMainWindow):
             self._bridge.done.emit(self._wave_block, (ip, fs, quantity, ch, list(pts), block, n, k))
 
         def one(ip: str) -> None:
-            i = usable[ip]
-            st = i["settings"]
             try:
                 with self._wave_factory(ip) as meter:
+                    st = waveform.osc_settings(meter)              # read only; fresh for every capture
+                    chans = waveform.resolve_channels(names, st)
+                    live_fs = st["fs_hz"] or waveform.TYPE0_SPC * float(st["line_hz"] or 60.0)
                     cap = waveform.capture(
-                        meter, policy, pw, i["channels"], st, capture_no=capture_no,
+                        meter, policy, pw, chans, st, capture_no=capture_no,
                         on_block=lambda ch, pts, b, n: on_block(
-                            ip, st["fs_hz"], st["channels"][ch], ch, pts, b, n,
+                            ip, live_fs, st["channels"][ch], ch, pts, b, n,
                             waveform.scale_factor(st["channels"][ch], st)),
                         should_stop=self._wave_stop.is_set)
+                self._bridge.done.emit(self._wave_final, (
+                    ip, float(cap.settings["fs_hz"]), cap.t0_epoch,
+                    {c["channel"]: c["scaled"] for c in cap.channels.values()}))
                 with lock:
-                    tag = waveform.append_vszh5(out_path, cap)
-                logger.info("Waveform %s %s recorded (%s) -> %s", ip, tag,
-                            ", ".join("{0} {1} pts".format(n, len(c["counts"])) for n, c in cap.channels.items()),
-                            out_path)
+                    tag = waveform.append_vszh5(out_path, cap, time_axis=axis)
+                logger.info("Waveform %s %s recorded (%s; fs %.1f Hz) -> %s", registry.label(ip), tag,
+                            ", ".join("{0} {1} pts{2}".format(
+                                c["quantity"], len(c["counts"]),
+                                ", rms/F14 {0:.3f}".format(c["rms_ratio"]) if c.get("rms_ratio") else "")
+                                for c in cap.channels.values()), cap.settings["fs_hz"], out_path)
+                for w in cap.warnings:
+                    logger.warning("Waveform %s: %s", ip, w)
             except Exception as exc:                               # noqa: BLE001 - per meter
-                logger.error("Waveform %s: %s", ip, exc)
+                logger.error("Waveform %s: %s", registry.label(ip), exc)
 
         def worker() -> None:
             import datetime as _dt
@@ -831,7 +966,7 @@ class AdminWindow(QtWidgets.QMainWindow):
                         self._wave_stop.wait(min(1.0, (when - _dt.datetime.now()).total_seconds()))
                     if self._wave_stop.is_set():
                         break
-                    threads = [threading.Thread(target=one, args=(ip,), daemon=True) for ip in usable]
+                    threads = [threading.Thread(target=one, args=(ip,), daemon=True) for ip in ips]
                     for t in threads:
                         t.start()
                     for t in threads:
@@ -841,7 +976,62 @@ class AdminWindow(QtWidgets.QMainWindow):
 
         self._wave_thread = threading.Thread(target=worker, name="ABAdmin-waveform", daemon=True)
         self._wave_thread.start()
-        self.wave_status.setText("Capturing ... (Stop / Abort releases the hold at once)")
+        self.wave_status.setText("Capturing {0} ... (Stop / Abort releases the hold at once)".format(
+            ", ".join(registry.label(ip) for ip in ips)))
+
+    def _set_time_axis(self, key: str) -> None:
+        """Menu: new time axis for the live plot, the next recordings and (on request) the file."""
+        self.time_axis = key
+        QtCore.QSettings("NRAO-GBO", "AB-Power-Meter-Admin").setValue("wave/time_axis", key)
+        self._apply_plot_axis()
+        self._redraw_wave_curves()
+        path = self.wave_out.text() if hasattr(self, "wave_out") else ""
+        if path and os.path.exists(path):
+            ask = QtWidgets.QMessageBox.question(
+                self, "Waveform time axis", "Re-draw the pages of the recording\n{0}\nwith '{1}'?\n"
+                "(The data are not changed; all three time axes are stored in the file.)".format(
+                    path, waveform.TIME_AXES[key]))
+            if ask == QtWidgets.QMessageBox.StandardButton.Yes:
+                try:
+                    waveform.set_time_axis(path, key)
+                    self._append_log(logging.INFO, "Recording re-drawn with '{0}': {1}".format(key, path))
+                except Exception as exc:                            # noqa: BLE001 - e.g. file open in Veusz
+                    QtWidgets.QMessageBox.warning(self, "Waveform time axis", str(exc))
+
+    def _apply_plot_axis(self) -> None:
+        """Bottom axis of the live plots: numbers (capture) or date/time (local, UTC)."""
+        if getattr(self, "_pg", None) is None:
+            return
+        pg = self._pg
+        for plot in (self.wave_pv, self.wave_pa):
+            if self.time_axis == "capture":
+                axis = pg.AxisItem(orientation="bottom")
+                plot.setAxisItems({"bottom": axis})
+                plot.setLabel("bottom", "Time from the first sample", units="s")
+            else:
+                axis = pg.DateAxisItem(orientation="bottom", utcOffset=0 if self.time_axis == "utc" else None)
+                plot.setAxisItems({"bottom": axis})
+                plot.setLabel("bottom", "UTC" if self.time_axis == "utc" else "Local time")
+
+    def _wave_x(self, n: int, fs: float, t0: Optional[float]) -> Any:
+        """x values of n samples for the chosen time axis."""
+        import numpy as np
+        rel = np.arange(n) / float(fs or 1.0)
+        return rel if (self.time_axis == "capture" or t0 is None) else t0 + rel
+
+    def _redraw_wave_curves(self) -> None:
+        for key, info in getattr(self, "_wave_data", {}).items():
+            if key in self._wave_curves:
+                self._wave_curves[key].setData(self._wave_x(len(info["y"]), info["fs"], info["t0"]), info["y"])
+
+    def _wave_final(self, payload: tuple) -> None:
+        """GUI thread: exact sample rate and start time once a capture is complete."""
+        ip, cap_fs, t0, chans = payload
+        for ch, y in chans.items():
+            key = (ip, ch)
+            if key in getattr(self, "_wave_data", {}):
+                self._wave_data[key].update(fs=cap_fs, t0=t0, y=y)
+        self._redraw_wave_curves()
 
     def _wave_block(self, payload: tuple) -> None:
         """GUI thread: redraw one channel as its blocks arrive."""
@@ -855,9 +1045,16 @@ class AdminWindow(QtWidgets.QMainWindow):
         if key not in self._wave_curves:
             colours = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2"]
             pen = self._pg.mkPen(colours[len(self._wave_curves) % len(colours)], width=1.5)
-            self._wave_curves[key] = plot.plot([], [], pen=pen, name="{0} {1}".format(ip, quantity))
+            self._wave_curves[key] = plot.plot([], [], pen=pen, name="{0} {1}".format(registry.label(ip), quantity))
         y = np.asarray(pts, dtype=float) * k
-        self._wave_curves[key].setData(np.arange(len(y)) / float(fs or 1.0), y)
+        if not hasattr(self, "_wave_data"):
+            self._wave_data = {}
+        old = self._wave_data.get(key, {})
+        t0 = old.get("t0_live") if block > 1 else None
+        if t0 is None:                                    # approximate until the capture is complete
+            t0 = __import__("time").time() - len(y) / float(fs or 1.0)
+        self._wave_data[key] = {"y": y, "fs": fs, "t0": t0, "t0_live": t0}
+        self._wave_curves[key].setData(self._wave_x(len(y), fs, t0), y)
 
     def _wave_stop_now(self) -> None:
         self._wave_stop.set()
@@ -896,6 +1093,79 @@ class AdminWindow(QtWidgets.QMainWindow):
     # -------------------------------------------------------------------------
     # %%% Client and background execution
     # -------------------------------------------------------------------------
+    def _install_help(self) -> None:
+        """0.6.0: tool tip + What's This on every control (texts in ab_admin/gui_help.py)."""
+        def put(widget: Any, text: str) -> None:
+            if widget is not None and text:
+                widget.setToolTip(text)
+                widget.setWhatsThis(text)
+        for attr, text in gui_help.WIDGETS.items():
+            put(getattr(self, attr, None), text)
+        for widget in self.findChildren(QtWidgets.QWidget):
+            text = widget.text() if isinstance(widget, (QtWidgets.QLabel, QtWidgets.QAbstractButton)) else ""
+            if text in gui_help.TEXTS and not widget.toolTip():
+                put(widget, gui_help.TEXTS[text])
+            elif text and not widget.toolTip():
+                for start, tip in gui_help.TEXTS_STARTING.items():
+                    if text.startswith(start):
+                        put(widget, tip)
+        for i in range(self.tier_combo.count()):
+            self.tier_combo.setItemData(i, gui_help.TIERS.get(int(self.tier_combo.itemData(i)), ""),
+                                        QtCore.Qt.ItemDataRole.ToolTipRole)
+        for i, key in enumerate(("auto", "0", "1")):
+            self.base_combo.setItemData(i, gui_help.BASES[key], QtCore.Qt.ItemDataRole.ToolTipRole)
+        for i in range(self.tabs.count()):
+            name = self.tabs.tabText(i)
+            self.tabs.setTabToolTip(i, {
+                "Meters": "Inventory (MAC, ratios, firmware, clock, wiring) and clock check / sync of many "
+                          "meters.",
+                "Waveform": "Oscillograph captures of the ticked meters and channels: live plot and .vszh5 "
+                            "recording (View > Waveform time axis).",
+                "Tables": "Read any data table of the meter on the left; edit configuration tables.",
+                "Commands": "N13 commands (clock, clears, channel selects ...).",
+                "Logs": "Event, Min/Max and snapshot logs.",
+                "Diagnostics": "Probe output.",
+                "Audit": "Everything this tool did (audit.jsonl)."}.get(name, ""))
+        for row in range(self.table_list.count()):
+            item = self.table_list.item(row)
+            tbl = get_table(item.data(QtCore.Qt.ItemDataRole.UserRole))
+            item.setToolTip("{0} - {1} ({2}): {3} file {4}, {5} elements, {6}.{7}".format(
+                tbl.key, tbl.title, tbl.ref, "floating-point" if tbl.ftype == "F" else "integer",
+                tbl.file_no, tbl.n_elements, {"R": "read only", "RW": "read / write (configuration)",
+                                               "W": "write only (command)"}.get(tbl.access, tbl.access),
+                ("\n" + tbl.note) if tbl.note else ""))
+        for table, helptexts in ((self.table_widget, gui_help.TABLE_COLUMNS),
+                                 (self.cmd_table, gui_help.COMMAND_COLUMNS),
+                                 (self.meters_table, gui_help.METER_COLUMNS)):
+            for col in range(table.columnCount()):
+                header = table.horizontalHeaderItem(col)
+                if header is not None:
+                    header.setToolTip(helptexts.get(header.text(), ""))
+        for row in range(self.cmd_table.rowCount()):
+            name_item = self.cmd_table.item(row, 0)
+            spec = commands.COMMANDS.get(name_item.text()) if name_item else None
+            if spec is not None:
+                for col in range(3):
+                    item = self.cmd_table.item(row, col)
+                    if item is not None:
+                        item.setToolTip("{0} ({1}): {2}".format(name_item.text(), TIER_NAMES[spec.tier], spec.help))
+        for i in range(self.log_kind.count()):
+            self.log_kind.setItemData(i, {
+                23: "Event log: power-up, configuration and setpoint events with time stamps.",
+                24: "Min/Max log: minimum and maximum of 84 parameters with their time stamps.",
+                54: "Snapshot V/I log: periodic voltage / current snapshots.",
+                59: "Snapshot power log: periodic power snapshots."}.get(int(self.log_kind.itemData(i)), ""),
+                QtCore.Qt.ItemDataRole.ToolTipRole)
+        for ip, box in self.wave_meter_boxes.items():
+            put(box, "Capture {0}: tick to include this meter in 'Capture now' and the schedule (several "
+                     "meters run in parallel). The ticks are remembered.".format(registry.label(ip)))
+        for name, box in self.wave_chan_boxes.items():
+            put(box, gui_help.CHANNELS.get(name, name))
+        for action in self.findChildren(QAction):
+            if action.text() in gui_help.MENU:
+                action.setToolTip(gui_help.MENU[action.text()])
+        self._act_theme.setToolTip("Switch between the dark and the light display theme.")
+
     def current_ip(self) -> str:
         """IP from the combo (site entries carry the IP as item data)."""
         text = self.ip_combo.currentText().strip()
@@ -903,7 +1173,7 @@ class AdminWindow(QtWidgets.QMainWindow):
 
     def client(self) -> MeterAdminClient:
         """Client for the current settings (re-created when they change)."""
-        key = (self.current_ip(), self.port_spin.value(), 1 if self.base_combo.currentIndex() == 0 else 0,
+        key = (self.current_ip(), self.port_spin.value(), self.base_choice(),
                self.bytes_spin.value(), self.timeout_spin.value())
         if self._client is None or key != self._client_key:
             if self._client is not None:
@@ -911,6 +1181,27 @@ class AdminWindow(QtWidgets.QMainWindow):
             self._client = MeterAdminClient(key[0], key[1], element_base=key[2], max_bytes=key[3], timeout=key[4])
             self._client_key = key
         return self._client
+
+    def base_choice(self) -> Optional[int]:
+        """None (auto: registry / 0), 0 or 1 from the left panel."""
+        return self.base_combo.currentData()
+
+    def make_client(self, ip: str, port: Optional[int] = None) -> MeterAdminClient:
+        """0.4.0: ONE factory for every tab (base, bytes, timeout from the left panel)."""
+        if port is None:
+            port = self.port_spin.value() if ip == self.current_ip() else 2222
+        timeout = self.timeout_spin.value()
+        return MeterAdminClient(ip, port, element_base=self.base_choice(), max_bytes=self.bytes_spin.value(),
+                                timeout=timeout, connect_timeout=min(5.0, timeout))
+
+    def passwords(self, ips: List[str]) -> Any:
+        """One password (int) or a PasswordBook (tick box); raises SafetyError when cancelled."""
+        def prompt(ip: str) -> Optional[str]:
+            label = "Unit password ({0}):".format("all meters" if ip == "all meters" else registry.label(ip))
+            text, ok = QtWidgets.QInputDialog.getText(self, "Unit password", label,
+                                                      QtWidgets.QLineEdit.EchoMode.Password)
+            return text if ok else None
+        return safety.get_passwords(ips, per_meter=self.pw_per_meter.isChecked(), prompt=prompt)
 
     def policy(self) -> safety.SafetyPolicy:
         return safety.SafetyPolicy(int(self.tier_combo.currentData()))
@@ -984,6 +1275,9 @@ class AdminWindow(QtWidgets.QMainWindow):
         if self._last_reading is not None and self._last_reading.table.key == tbl.key:
             self._fill(self._last_reading)
             return
+        if tbl.key in getattr(self, "_harmonics", {}):                  # 0.4.0: last harmonic read
+            self._fill(self._harmonics[tbl.key])
+            return
         fields = [f for f in tbl.fields if f.kind != "reserved"]
         self._fill_rows(tbl.key, [(f, "") for f in fields])
 
@@ -1008,16 +1302,39 @@ class AdminWindow(QtWidgets.QMainWindow):
                         "\n" + fld.note if fld.note else ""))
                 if c == 4 and fld.tier:
                     item.setForeground(QtGui.QColor(TIER_COLOUR[fld.tier]))
+                if c == 0:                               # 0.6.0: help on every cell
+                    item.setToolTip("Parameter {0} of {1} ({2}); element(s) {3}".format(
+                        fld.param, tbl.key, tbl.ref, ",".join(str(e) for e in fld.elements)))
+                elif c == 2:
+                    item.setToolTip("{0} = {1} {2}\nDecoded as {3}{4}".format(
+                        fld.name, value_text or "(not read yet - press Read)", fld.unit,
+                        {"float": "a 32-bit float", "int": "an integer", "enum": "a named choice",
+                         "bits": "bit flags (hex + names)", "me": "mantissa x 10^exponent",
+                         "energy5": "a 5-word energy counter (whole units)", "ts4": "a time stamp",
+                         "password": "write-only password", "reserved": "reserved"}.get(fld.kind, fld.kind),
+                        ("\n" + fld.note) if fld.note else ""))
+                elif c == 3:
+                    item.setToolTip("Unit of {0}: {1}".format(fld.name, fld.unit or "none (count / code)"))
+                elif c == 4:
+                    item.setToolTip(gui_help.TIERS.get(fld.tier, "") if fld.tier else "Read only parameter.")
+                elif c == 5 and not (flags & QtCore.Qt.ItemFlag.ItemIsEditable):
+                    item.setToolTip("Not editable: " + (
+                        "read-only parameter" if not fld.writable else
+                        "a command table - use the Commands / Logs tabs" if not editable_table else
+                        "raise the access level to {0}".format(TIER_NAMES.get(fld.tier, fld.tier))))
                 item.setData(QtCore.Qt.ItemDataRole.UserRole, fld.key)
                 self.table_widget.setItem(r, c, item)
-        # Column sizing: Name stretches, "New value" always visible with room to type.
+        # 0.4.0: every column can be dragged (Interactive).  Widths are fitted to the
+        # contents only when another table is shown, so a dragged width survives
+        # re-reads and auto-refresh.
         header = self.table_widget.horizontalHeader()
-        mode = QtWidgets.QHeaderView.ResizeMode
-        for col in (0, 2, 3, 4):
-            header.setSectionResizeMode(col, mode.ResizeToContents)
-        header.setSectionResizeMode(1, mode.Stretch)
-        header.setSectionResizeMode(5, mode.Fixed)
-        self.table_widget.setColumnWidth(5, 150)
+        header.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        if getattr(self, "_sized_table", None) != table_key or value_fill_first(rows, self):
+            self.table_widget.resizeColumnsToContents()
+            self.table_widget.setColumnWidth(1, max(260, min(self.table_widget.columnWidth(1), 520)))
+            self.table_widget.setColumnWidth(2, max(140, min(self.table_widget.columnWidth(2), 360)))
+            self._sized_table = table_key
 
     def _fill(self, reading: TableReading) -> None:
         values = reading.values
@@ -1114,6 +1431,45 @@ class AdminWindow(QtWidgets.QMainWindow):
 
         self._run(lambda: client.execute(plan, policy, password), done, "Execute " + plan.table_key)
 
+    def _read_harmonics(self) -> None:
+        """Select the harmonic channel (tier 1) and read F23-F28 (0.4.0)."""
+        policy = self.policy()
+        try:
+            policy.check(1)
+        except safety.SafetyError as exc:
+            QtWidgets.QMessageBox.warning(self, "Harmonics", "{0}\nSet the access level to T1.".format(exc))
+            return
+        ip = self.current_ip()
+        channel = int(self.harm_combo.currentData())
+        if QtWidgets.QMessageBox.question(
+                self, "Confirm", "Select harmonic channel '{0}' on {1} (N13 command, tier 1) and read "
+                "F23-F28?".format(self.harm_combo.currentText(), registry.label(ip))) != \
+                QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        try:
+            password = self.passwords([ip])
+        except safety.SafetyError as exc:
+            QtWidgets.QMessageBox.warning(self, "Harmonics", str(exc))
+            return
+        client = self.client()
+
+        def done(out: tuple) -> None:
+            result, readings = out
+            if not result.ok:
+                self._append_log(logging.ERROR, "Harmonic channel selection failed: " + result.message)
+                return
+            self._harmonics = readings
+            key = self.selected_table() if self.selected_table() in readings else "F25"
+            self._last_reading = readings[key]
+            for row in range(self.table_list.count()):
+                if self.table_list.item(row).data(QtCore.Qt.ItemDataRole.UserRole) == key:
+                    self.table_list.setCurrentRow(row)
+            self._fill(readings[key])
+            self._append_log(logging.INFO, "Harmonics of {0} read ({1}).".format(
+                self.harm_combo.currentText(), ", ".join(readings)))
+
+        self._run(lambda: commands.read_harmonics(client, policy, password, channel), done, "Harmonics")
+
     def _read_selected_later(self) -> None:
         QtCore.QTimer.singleShot(300, self._read_selected)
 
@@ -1154,6 +1510,11 @@ class AdminWindow(QtWidgets.QMainWindow):
             keys = list(records[0].values)
             self.log_table.setColumnCount(len(keys))
             self.log_table.setHorizontalHeaderLabels([records[0].values[k].field.name for k in keys])
+            for c, k in enumerate(keys):                 # 0.6.0: header help from the manual
+                fld = records[0].values[k].field
+                self.log_table.horizontalHeaderItem(c).setToolTip("{0} (param {1}){2}{3}".format(
+                    fld.name, fld.param, " [{0}]".format(fld.unit) if fld.unit else "",
+                    ("\n" + fld.note) if fld.note else ""))
             self.log_table.setRowCount(len(records))
             for r, rec in enumerate(records):
                 for c, k in enumerate(keys):
@@ -1174,27 +1535,30 @@ class AdminWindow(QtWidgets.QMainWindow):
             client.connect()
             echo = "OK" if client.echo() else "MISMATCH"
             lines.append("  CSP session conn id 0x{0:08X}; echo {1}".format(client.link.conn_id, echo))
-            bases = compare.detect_element_base(client)
-            for base in ("1", "0"):
-                lines.append("  element_base {0}: {1}/3  {2}".format(
-                    base, bases[base]["score"], "; ".join(bases[base]["notes"])))
-            best = bases["best"] if bases["best"] is not None else "UNCLEAR - do not write"
-            lines.append("  -> element base: {0}".format(best))
-            if bases["best"] is not None:
-                client.element_base = bases["best"]
+            best = client.detect_element_base()          # 0.4.0: single-element test, saved per meter
+            lines.append("  -> element base: {0}".format(
+                best if best is not None else "UNCLEAR - writes will be refused"))
+            if best is not None:
+                lines.append("     (N30 offset 5 returned elements {0}; saved to the registry)".format(
+                    "5-6: the card counts from 1" if best == 0 else "6-7: the card counts from 0"))
+                client.element_base = best
                 diag = client.read_table("N30").values
                 for key in ("bulletin_number", "master_module_frn", "options_bit_field", "smart_communication_card_type",
-                            "smart_communication_card_frn", "device_id", "block_write_error_block_size_id",
+                            "smart_communication_card_frn", "device_id", "real_time_clock_status",
+                            "general_purpose_status_bits", "block_write_error_block_size_id",
                             "block_write_error_parameter_number"):
-                    lines.append("  {0:<38} {1}".format(diag[key].field.name, diag[key].text))
-            safety.audit("probe", ip=client.ip, element_base=bases["best"])
+                    if key in diag:
+                        lines.append("  {0:<38} {1}".format(diag[key].field.name, diag[key].text))
+                lines.append("  (block write error size id {0} = {1})".format(
+                    diag["block_write_error_block_size_id"].value,
+                    block_name(int(diag["block_write_error_block_size_id"].value or 0))
+                    if diag["block_write_error_block_size_id"].value else "no error"))
+            safety.audit("probe", ip=client.ip, element_base=best)
             return "\n".join(lines)
 
         def done(text: str) -> None:
             self.diag_text.setPlainText(text)
-            self.tabs.setCurrentIndex(3)
-            if "element base: 0" in text:
-                self.base_combo.setCurrentIndex(1)
+            self.tabs.setCurrentIndex(self.tabs.indexOf(self.diag_tab))
 
         self._run(work, done, "Probe")
 

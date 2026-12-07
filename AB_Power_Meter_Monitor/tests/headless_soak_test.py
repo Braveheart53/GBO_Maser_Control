@@ -181,7 +181,14 @@ def _rows_per_output(out: str, ip: str) -> dict:
     total = 0
     for path in vsz:                                   # rollover would split the rows
         with h5py.File(path, "r") as hdf:
-            names = [n for n in hdf["Veusz/Data"] if TABLE in n]
+            # 1.8.1: dataset names follow the legend (GBT_L1_Current_A); the file's own
+            # index (/VszAppend/abmeter_index) lists the datasets of each table.
+            import json as _json
+            idx = _json.loads(hdf["VszAppend/abmeter_index"][()][0].decode()) if "VszAppend/abmeter_index" in hdf \
+                else {"tables": {}}
+            info = idx["tables"].get(TABLE, {})
+            names = [n for n in list(info.get("params", {}).values()) + [info.get("dt", "")] if n in hdf["Veusz/Data"]]
+            names = names or [n for n in hdf["Veusz/Data"] if TABLE in n]
             total += max((hdf[f"Veusz/Data/{n}/data"].shape[0] for n in names), default=0)
     rows["vszh5"] = total
     book = openpyxl.load_workbook(os.path.join(out, "xlsx", f"ABMeter_{ip}.xlsx"), read_only=True)

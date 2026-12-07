@@ -10,17 +10,17 @@
 ===============================================================================
  Title          : AB Power Meter Admin - waveform recorder
  Filename       : ab_admin/waveform.py
- Version        : 0.3.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.5.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-04
- Modified       : 2026-12-04
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12
- Requires       : numpy; h5py + vszh5_writer 0.0.32 (recording); ab_admin
+ Requires       : numpy; h5py + vszh5_writer >= 0.0.33 (recording); ab_admin
  Licence        : GPL-3.0-or-later (GNU General Public License v3.0 or later)
  Status         : Internal draft - verified against tests/ab_csp_emulator.py
-                  (oscillograph model); NOT yet on a real 1403-MM
+                  (oscillograph model) and on the real .51 / .54 (2026-12-06, type 0)
 ===============================================================================
 
 DESCRIPTION
@@ -45,7 +45,10 @@ Oscillograph type (N11 1.22, firmware >= V3.00):
     0  V2.10-compatible: two 12-cycle oscillograms, Ch-A (N29 channel 8) and
        Ch-B (channel 9), whose sources are N11 1.28 / 1.29 (both meters on
        2026-12-03: Ch-A = L1 voltage, Ch-B = L1 current, 3 pretrigger
-       cycles); 432 points = 12 cycles x 36 points -> fs = 36 x f_line
+       cycles).  REAL DATA 2026-12-06 (.51 and .54): 2592 points per channel at
+       184.9 samples per line cycle (about 11.09 kHz, 14 cycles) - NOT the
+       36 points/cycle assumed before.  The sample rate is therefore MEASURED
+       from the recorded voltage (zero crossings) x the F14 line frequency.
     1/2  10.8 kHz, 1 / 2 captures   3/4  5.4 kHz   5/6  2.7 kHz
        capture #1 = channels 1-7 (V1 I1 V2 I2 V3 I3 I4), #2 = 11-17
 Changing the type is a tier-2 write of N11 (admin "set N11
@@ -68,6 +71,17 @@ REVISION HISTORY
 0.2.0  2026-12-04  First version (Phase 3 of plan v0.0.5).
 0.3.1  2026-12-04  Capture-level lock per meter (no two recorders on one meter);
                    tier checked before the trigger.
+0.5.0  2026-12-07  Time axis choice: capture time (s), local time or UTC.  Every capture
+                   stores the PC (NTP) time of its first sample (trigger write time minus
+                   the pretrigger cycles) and two date datasets (_t_local, _t_utc); the
+                   meter's own stamp is kept as read.  set_time_axis() re-draws a file.
+0.4.0  2026-12-07  First real captures: fs measured (samples/cycle x F14 frequency);
+                   F14 read before/after every capture -> RMS cross-check per channel
+                   and the meter clock at the trigger (stamp fallback, the .51 N29
+                   stamp reads invalid); ratios from the registry web floats; release
+                   only after an accepted trigger, a failed release is a warning;
+                   dataset names follow the legend: c001_GBT_V1_V, c001_GBT_I1_A,
+                   c001_GBT_t_s, c001_GBT_V1_counts.
 ===============================================================================
 """
 
@@ -82,10 +96,10 @@ import math
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from . import codec, commands, safety
+from . import codec, commands, registry, safety
 from .client import MeterAdminClient
 
-__version__ = "0.3.1"
+__version__ = "0.5.0"
 
 # %% ===========================================================================
 #    CONSTANTS
@@ -99,7 +113,10 @@ ACTUAL: Dict[int, str] = {1: "V1", 2: "I1", 3: "V2", 4: "I2", 5: "V3", 6: "I3", 
 #: Oscillograph type -> (sample rate Hz or None for 12-cycle mode, captures).
 OSC_TYPES: Dict[int, Any] = {0: (None, 1), 1: (10800.0, 1), 2: (10800.0, 2), 3: (5400.0, 1), 4: (5400.0, 2),
                              5: (2700.0, 1), 6: (2700.0, 2)}
-GP_READY = {1: 0, 2: 3}                       # N30 el. 35 bit: capture #1 / #2 ready
+GP_READY = {1: 0, 2: 3}
+#: Type 0 points per line cycle measured on .51 and .54 (2026-12-06); live display only -
+#: recordings use the value measured on each capture.
+TYPE0_SPC = 184.92                       # N30 el. 35 bit: capture #1 / #2 ready
 
 
 # %% ===========================================================================
@@ -115,8 +132,13 @@ def osc_settings(meter: MeterAdminClient, web_ratios: Optional[Dict[str, float]]
                   ct_primary=val(n11, "ct_primary"), ct_secondary=val(n11, "ct_secondary"),
                   neutral_ct_primary=val(n11, "neutral_ct_primary"),
                   neutral_ct_secondary=val(n11, "neutral_ct_secondary"))
+    if web_ratios is None:                                      # 0.4.0: inventory web floats, if any
+        try:
+            web_ratios = registry.load()["meters"].get(meter.ip, {}).get("latest", {}).get("web_cfg") or {}
+        except Exception:                                       # noqa: BLE001 - convenience only
+            web_ratios = {}
     if web_ratios:                                              # page-0 floats are exact (N11 truncates)
-        ratios.update({k: v for k, v in web_ratios.items() if v})
+        ratios.update({k: v for k, v in web_ratios.items() if v and k in ratios})
     otype = int(val(n11, "oscillograph_type") or 0)
     options = int(val(n30, "options_bit_field") or 0)
     fs, captures = OSC_TYPES.get(otype, (None, 1))
@@ -124,7 +146,7 @@ def osc_settings(meter: MeterAdminClient, web_ratios: Optional[Dict[str, float]]
     if otype == 0:
         channels = {8: ACTUAL.get(int(val(n11, "ch_a_12_cycle_oscillogram") or 1), "V1"),
                     9: ACTUAL.get(int(val(n11, "ch_b_12_cycle_oscillogram") or 2), "I1")}
-        fs_eff = 36.0 * line_hz                                 # 432 points / 12 cycles (derived)
+        fs_eff = None                                           # 0.4.0: measured from the capture
     else:
         channels = {ch: ACTUAL[ch] for ch in range(1, 8)}
         if captures == 2:
@@ -132,6 +154,7 @@ def osc_settings(meter: MeterAdminClient, web_ratios: Optional[Dict[str, float]]
         fs_eff = fs
     return {"ip": meter.ip, "oscillograph_type": otype, "type_text": n11["oscillograph_type"].text,
             "captures": captures, "fs_hz": fs_eff, "fs_derived": otype == 0, "line_hz": line_hz,
+            "fs_nominal_hz": fs,
             "channels": channels, "ratios": ratios,
             "five_amp": bool(options & (1 << 3)), "one_amp": bool(options & (1 << 2)),
             "frn": val(n30, "master_module_frn"),
@@ -150,6 +173,13 @@ def scale_factor(quantity: str, settings: Dict[str, Any]) -> float:
     if quantity == "I4":
         return math.sqrt(2.0) * xmax / 4095.0 * float(r["neutral_ct_primary"]) / float(r["neutral_ct_secondary"])
     return math.sqrt(2.0) * xmax / 4095.0 * float(r["ct_primary"]) / float(r["ct_secondary"])
+
+
+def fs_text(settings: Dict[str, Any]) -> str:
+    """'10800 Hz' or 'measured at capture (type 0, about 185 x f_line)'."""
+    if settings.get("fs_hz"):
+        return "{0:.6g} Hz".format(settings["fs_hz"])
+    return "measured at capture (type 0: about 185 points per line cycle)"
 
 
 def resolve_channels(spec: Sequence[Any], settings: Dict[str, Any]) -> List[int]:
@@ -188,6 +218,64 @@ def resolve_channels(spec: Sequence[Any], settings: Dict[str, Any]) -> List[int]
     return out
 
 
+def samples_per_cycle(counts: Sequence[float]) -> Optional[float]:
+    """Median samples between rising zero crossings (linear interpolation).
+
+    None when fewer than 3 crossings are found (no usable sine).
+    """
+    import numpy as np
+    x = np.asarray(counts, dtype=np.float64)
+    if x.size < 8:
+        return None
+    x = x - x.mean()
+    i = np.where((x[:-1] < 0) & (x[1:] >= 0))[0]
+    if i.size < 3:
+        return None
+    pos = i + (-x[i]) / (x[i + 1] - x[i])
+    return float(np.median(np.diff(pos)))
+
+
+def rms(values: Sequence[float]) -> float:
+    """RMS after removing the mean."""
+    import numpy as np
+    v = np.asarray(values, dtype=np.float64)
+    return float(np.sqrt(np.mean((v - v.mean()) ** 2))) if v.size else float("nan")
+
+
+#: F14 keys of the RMS value of each quantity (cross-check).
+F14_RMS_KEYS: Dict[str, str] = {"V1": "l1_n_voltage", "V2": "l2_n_voltage", "V3": "l3_n_voltage",
+                                "I1": "l1_current", "I2": "l2_current", "I3": "l3_current", "I4": "l4_current"}
+
+
+#: Time-axis choices of the waveform display (0.5.0): key -> menu text.
+TIME_AXES: Dict[str, str] = {"capture": "Capture time (s from the first sample)",
+                             "local": "Local time (ISO 8601 with UTC offset)",
+                             "utc": "UTC time"}
+
+
+def c_first(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """First channel entry of a capture description ({} if none)."""
+    return next(iter(meta.get("channels", {}).values()), {})
+
+
+def iso_time(epoch: Optional[float], clock: str = "local") -> str:
+    """'2026-12-06T20:04:00.123-05:00' (local) or '...Z' style +00:00 (utc); '' for None."""
+    if epoch is None:
+        return ""
+    if clock == "utc":
+        return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).isoformat(timespec="milliseconds")
+    return datetime.datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="milliseconds")
+
+
+def dataset_names(ip: str, tag: str, quantity: str, unit: str) -> Dict[str, str]:
+    """Legend-style dataset names: c001_GBT_V1_V, c001_GBT_V1_counts, c001_GBT_t_s."""
+    m = registry.short_name(ip)
+    return {"data": "{0}_{1}_{2}_{3}".format(tag, m, quantity.replace("#", "n"), unit),
+            "counts": "{0}_{1}_{2}_counts".format(tag, m, quantity.replace("#", "n")),
+            "time": "{0}_{1}_t_s".format(tag, m),
+            "time_local": "{0}_{1}_t_local".format(tag, m), "time_utc": "{0}_{1}_t_utc".format(tag, m)}
+
+
 def parse_interval(text: str) -> float:
     """'30s', '15m', '1h', '90' (seconds) -> seconds."""
     text = str(text).strip().lower()
@@ -208,12 +296,28 @@ class Capture:
         self.meter_stamp = ""
         self.chrono_ref: Optional[int] = None
         self.channels: Dict[str, Dict[str, Any]] = {}          # name -> {counts, scaled, unit, quantity, ...}
+        self.stamp_source = "N29"
+        self.meter_clock_at_trigger = ""
+        self.f14_rms: Dict[str, float] = {}                     # quantity -> mean of F14 before/after
+        self.line_hz: Optional[float] = None
+        self.samples_per_cycle: Optional[float] = None
+        self.warnings: List[str] = []
+        self.name = registry.name(ip)
+        self.trigger_epoch: Optional[float] = None              # 0.5.0: PC time of the accepted trigger
+        self.t0_epoch: Optional[float] = None                   # PC time of sample 0 (pretrigger corrected)
+        self.t0_method = ""
 
     def as_meta(self) -> Dict[str, Any]:
         """JSON-able description (no samples)."""
-        return {"ip": self.ip, "started_local": self.started_local, "meter_stamp": self.meter_stamp,
+        return {"ip": self.ip, "name": self.name, "started_local": self.started_local,
+                "meter_stamp": self.meter_stamp, "stamp_source": self.stamp_source,
+                "meter_clock_at_trigger": self.meter_clock_at_trigger,
                 "chrono_ref": self.chrono_ref, "fs_hz": self.settings["fs_hz"],
-                "fs_derived": self.settings["fs_derived"], "type": self.settings["oscillograph_type"],
+                "fs_derived": self.settings["fs_derived"], "fs_method": self.settings.get("fs_method", ""),
+                "samples_per_cycle": self.samples_per_cycle, "line_hz": self.line_hz,
+                "type": self.settings["oscillograph_type"], "warnings": self.warnings,
+                "trigger_epoch": self.trigger_epoch, "t0_epoch": self.t0_epoch, "t0_method": self.t0_method,
+                "t0_local": iso_time(self.t0_epoch, "local"), "t0_utc": iso_time(self.t0_epoch, "utc"),
                 "ratios": self.settings["ratios"],
                 "channels": {k: {kk: vv for kk, vv in v.items() if kk not in ("counts", "scaled")}
                              for k, v in self.channels.items()}}
@@ -272,6 +376,24 @@ def read_channel(meter: MeterAdminClient, channel: int,
     return header
 
 
+def _mean(a: Optional[float], b: Optional[float]) -> Optional[float]:
+    """Mean of the values that are not None (None if neither)."""
+    vals = [float(v) for v in (a, b) if v is not None]
+    return sum(vals) / len(vals) if vals else None
+
+
+def _f14_snapshot(meter: MeterAdminClient) -> Dict[str, Any]:
+    """F14 RMS values, frequency and clock (READ ONLY; {} on failure)."""
+    try:
+        v = meter.read_table("F14").values
+    except Exception:                                       # noqa: BLE001 - cross-check is optional
+        return {}
+    out: Dict[str, Any] = {q: v[k].value for q, k in F14_RMS_KEYS.items() if k in v}
+    out["hz"] = v["last_cycle_frequency"].value if "last_cycle_frequency" in v else None
+    out["clock"] = v["time_stamp"].text if "time_stamp" in v else ""
+    return out
+
+
 def capture(meter: MeterAdminClient, policy: safety.SafetyPolicy, password: Optional[int],
             channels: Sequence[int], settings: Optional[Dict[str, Any]] = None, trigger: bool = True,
             capture_no: int = 1, ready_timeout_s: float = 5.0,
@@ -288,50 +410,98 @@ def capture(meter: MeterAdminClient, policy: safety.SafetyPolicy, password: Opti
         raise ValueError("channel(s) {0} not available with oscillograph type {1} (available {2})".format(
             unknown, settings["oscillograph_type"], sorted(settings["channels"])))
     cap = Capture(meter.ip, settings)
+    settings = dict(settings)                              # per-capture copy (fs is measured)
+    cap.settings = settings
     trigger_cmd = "trigger_osc_1" if capture_no == 1 else "trigger_osc_2"
     release_cmd = "clear_osc_hold_1" if capture_no == 1 else "clear_osc_hold_2"
     policy.check(1)                                       # refuse before anything is sent
+    f14_before = _f14_snapshot(meter)                     # read only: RMS + meter clock at the trigger
+    cap.meter_clock_at_trigger = f14_before.get("clock", "")
+    triggered = not trigger                               # reading an existing capture: release it too
+    raw_channels: List[Any] = []
     # 0.3.1: one capture per meter at a time, across processes (CLI, GUI, scheduler):
     # a second recorder would interleave channel selects and N29 reads.
     with safety.meter_lock(meter.ip + "_osc"):
         try:
             if trigger:
                 _command(meter, policy, password, trigger_cmd)
+                triggered = True
+                cap.trigger_epoch = meter.last_write_epoch        # 0.5.0: when the meter got the trigger
             if not wait_ready(meter, capture_no, ready_timeout_s):
                 raise TimeoutError("capture #{0} not ready within {1} s".format(capture_no, ready_timeout_s))
             for ch in channels:
                 if should_stop and should_stop():
                     raise InterruptedError("aborted")
                 _command(meter, policy, password, "oscillograph_channel", ch)
-                got = read_channel(meter, ch, on_block, should_stop)
-                quantity = ACTUAL.get(got.get("actual") or 0, settings["channels"][ch])
-                k = scale_factor(quantity, settings)
-                counts = np.asarray(got["points"], dtype=np.int16)
-                fs = float(settings["fs_hz"] or 1.0)
-                cap.meter_stamp = cap.meter_stamp or got.get("stamp", "")
-                cap.chrono_ref = got.get("chrono_ref", cap.chrono_ref)
-                cap.channels[CHANNELS.get(ch, str(ch))] = {
-                    "channel": ch, "quantity": quantity, "unit": "V" if quantity.startswith("V") else "A",
-                    "scale_per_count": k, "count": int(got.get("count", len(counts))), "fs_hz": fs,
-                    "counts": counts, "scaled": counts.astype(np.float64) * k}
+                raw_channels.append((ch, read_channel(meter, ch, on_block, should_stop)))
         finally:
-            try:                                                  # release even after errors / abort
-                _command(meter, policy, password, release_cmd)
-            except Exception as exc:                              # noqa: BLE001 - reported, not hidden
-                safety.audit("osc-release-failed", ip=meter.ip, error=str(exc))
-                raise
+            if triggered:
+                try:                                              # release even after errors / abort
+                    _command(meter, policy, password, release_cmd)
+                except Exception as exc:                          # noqa: BLE001 - reported, not hidden
+                    safety.audit("osc-release-failed", ip=meter.ip, error=str(exc))
+                    cap.warnings.append("release failed: {0} - the capture stays held until the next "
+                                        "successful release (Display Module or a new capture)".format(exc))
+    f14_after = _f14_snapshot(meter)
+    # --- sample rate: measured on the first voltage channel (else the first channel) -------------
+    line_hz = _mean(f14_before.get("hz"), f14_after.get("hz")) or settings.get("line_hz") or 60.0
+    cap.line_hz = line_hz
+    order = sorted(raw_channels, key=lambda item: 0 if settings["channels"][item[0]].startswith("V") else 1)
+    spc = samples_per_cycle(order[0][1]["points"]) if order else None
+    cap.samples_per_cycle = spc
+    if spc and settings.get("fs_hz") is None:
+        settings["fs_hz"], settings["fs_method"] = spc * line_hz, "measured: samples/cycle x F14 frequency"
+    elif settings.get("fs_hz") is None:
+        settings["fs_hz"], settings["fs_method"] = 36.0 * line_hz, "ASSUMED 36 x f_line (no sine found)"
+        cap.warnings.append("sample rate not measurable (no clear sine) - time axis assumed")
+    else:
+        settings["fs_method"] = "manual (oscillograph type {0})".format(settings["oscillograph_type"])
+        if spc:
+            measured = spc * line_hz
+            if abs(measured / settings["fs_hz"] - 1.0) > 0.03:
+                cap.warnings.append("measured fs {0:.0f} Hz differs from the manual {1:.0f} Hz".format(
+                    measured, settings["fs_hz"]))
+    fs = float(settings["fs_hz"])
+    if cap.trigger_epoch is not None:                     # 0.5.0: absolute time of sample 0
+        pre = float(settings.get("pretrigger_cycles") or 0) if settings["oscillograph_type"] == 0 else 0.0
+        cap.t0_epoch = cap.trigger_epoch - pre / float(line_hz)
+        cap.t0_method = ("PC (NTP) time of the trigger command{0}".format(
+            " minus {0:g} pretrigger cycles".format(pre) if pre else ""))
+    for ch, got in raw_channels:
+        quantity = ACTUAL.get(got.get("actual") or 0, settings["channels"][ch])
+        k = scale_factor(quantity, settings)
+        counts = np.asarray(got["points"], dtype=np.int16)
+        scaled = counts.astype(np.float64) * k
+        cap.meter_stamp = cap.meter_stamp or got.get("stamp", "")
+        cap.chrono_ref = got.get("chrono_ref", cap.chrono_ref)
+        ref = _mean(f14_before.get(quantity), f14_after.get(quantity))
+        wave_rms = rms(scaled)
+        cap.channels[CHANNELS.get(ch, str(ch))] = {
+            "channel": ch, "quantity": quantity, "unit": "V" if quantity.startswith("V") else "A",
+            "scale_per_count": k, "count": int(got.get("count", len(counts))), "fs_hz": fs,
+            "rms": wave_rms, "f14_rms": ref,
+            "rms_ratio": (wave_rms / ref) if ref else None,
+            "counts": counts, "scaled": scaled}
+    if not cap.meter_stamp or cap.meter_stamp.startswith("invalid"):
+        cap.stamp_source = "F14 clock read just before the trigger (N29 stamp '{0}')".format(
+            cap.meter_stamp or "missing")
+        cap.meter_stamp = cap.meter_clock_at_trigger or cap.meter_stamp
     return cap
 
 
 # %% ===========================================================================
 #    RECORDING (.vszh5)
 # =============================================================================
-def append_vszh5(path: str, cap: Capture, index: Optional[int] = None) -> str:
+def append_vszh5(path: str, cap: Capture, index: Optional[int] = None, time_axis: Optional[str] = None) -> str:
     """Append one capture to a .vszh5 session file and rebuild its pages.
 
     Returns the capture tag c<NNN> (numbered on from the captures already in
-    the file).  Datasets per capture: c<NNN>_t_<channel> (s), c<NNN>_<channel> (V or A, primary),
-    c<NNN>_<channel>_counts (raw).  One page per capture: voltages and
+    the file).  Datasets per capture (0.4.0, legend-style): c<NNN>_<meter>_t_s,
+    c<NNN>_<meter>_<quantity>_<unit> (primary units), c<NNN>_<meter>_<quantity>_counts.
+    0.5.0: also c<NNN>_<meter>_t_local and _t_utc (Veusz date datasets: the PC
+    (NTP) time of every sample, local wall clock and UTC).  ``time_axis``
+    ('capture', 'local', 'utc'; default: the file's last choice, else
+    'capture') picks the x axis of the pages; set_time_axis() changes it later.  One page per capture: voltages and
     currents in two panels.  Capture descriptions live in the file's
     append metadata ("captures", JSON) - nothing is kept in RAM.
     """
@@ -342,30 +512,80 @@ def append_vszh5(path: str, cap: Capture, index: Optional[int] = None) -> str:
         tag = "c{0:03d}".format(len(listing) + 1)             # continues an existing file (index ignored)
         for name, ch in cap.channels.items():
             n = len(ch["counts"])
-            if not app.has(tag + "_t_" + name):
-                app.create_1d(tag + "_t_" + name, np.arange(n, dtype=np.float64) / ch["fs_hz"])
-            app.create_1d("{0}_{1}".format(tag, name), ch["scaled"])
-            app.create_1d("{0}_{1}_counts".format(tag, name), ch["counts"].astype(np.float64))
+            names = dataset_names(cap.ip, tag, ch["quantity"], ch["unit"])
+            ch["dataset"], ch["counts_dataset"], ch["time_dataset"] = names["data"], names["counts"], names["time"]
+            rel = np.arange(n, dtype=np.float64) / ch["fs_hz"]
+            if not app.has(names["time"]):
+                app.create_1d(names["time"], rel)
+            if cap.t0_epoch is not None:
+                if not app.has(names["time_local"]):
+                    epochs = cap.t0_epoch + rel
+                    app.create_date(names["time_local"], vw.epoch_to_veusz(epochs, vw.local_utc_offsets(epochs)))
+                    app.create_date(names["time_utc"], vw.epoch_to_veusz(epochs))
+                ch["time_local_dataset"], ch["time_utc_dataset"] = names["time_local"], names["time_utc"]
+            app.create_1d(names["data"], ch["scaled"])
+            app.create_1d(names["counts"], ch["counts"].astype(np.float64))
         meta = cap.as_meta()
         meta["tag"] = tag
         listing.append(meta)
         app.set_meta("captures", json.dumps(listing, default=str))
-        doc = vw.VszDoc(generator="ab_admin.waveform {0}".format(__version__))
-        for m in listing:
-            volts = [vw.Trace(m["tag"] + "_t_" + n, "{0}_{1}".format(m["tag"], n), label=n)
-                     for n, c in m["channels"].items() if c["unit"] == "V"]
-            amps = [vw.Trace(m["tag"] + "_t_" + n, "{0}_{1}".format(m["tag"], n), label=n)
-                    for n, c in m["channels"].items() if c["unit"] == "A"]
-            panels = [vw.Panel(traces=t, xlabel="Time (s)", ylabel=u, title=u)
-                      for t, u in ((volts, "Voltage (V, primary)"), (amps, "Current (A, primary)")) if t]
-            notes = ("Meter {ip}  capture {tag}  meter time {meter_stamp}  PC time {started_local}\n"
-                     "fs {fs_hz} Hz{derived}  oscillograph type {type}  chronological ref {chrono_ref}\n"
-                     "ratios {ratios}").format(derived=" (derived: 36 x f_line)" if m["fs_derived"] else "", **m)
-            vw.grid_page(doc, "{0}_{1}".format(m["tag"], m["ip"].replace(".", "_")), panels,
-                         title="{0} {1} {2}".format(m["ip"], m["tag"], m["meter_stamp"]), columns=1,
-                         notes=notes)
-        app.set_document(doc.text())
+        axis = time_axis or app.get_meta("time_axis") or "capture"
+        app.set_meta("time_axis", axis)
+        app.set_document(_document(vw, listing, axis))
     return tag
+
+
+def set_time_axis(path: str, time_axis: str) -> None:
+    """0.5.0: re-draw an existing recording with another time axis (data unchanged)."""
+    import vszh5_writer as vw
+    if time_axis not in TIME_AXES:
+        raise ValueError("time axis must be one of {0}".format(list(TIME_AXES)))
+    with vw.VeuszAppender(path) as app:
+        listing = json.loads(app.get_meta("captures") or "[]")
+        app.set_meta("time_axis", time_axis)
+        app.set_document(_document(vw, listing, time_axis))
+
+
+def _document(vw: Any, listing: List[Dict[str, Any]], axis: str) -> str:
+    """Veusz pages of every capture with the chosen x axis."""
+    doc = vw.VszDoc(generator="ab_admin.waveform {0}".format(__version__))
+    for m in listing:
+        label = lambda n, c: "{0} {1} ({2}) {3}".format(                      # noqa: E731
+            m.get("name") or m["ip"], c.get("quantity", n), n, c["unit"])
+        dated = axis in ("local", "utc") and bool(c_first(m).get("time_{0}_dataset".format(axis)))
+        tname = (lambda n, c: c["time_{0}_dataset".format(axis)]) if dated else \
+            (lambda n, c: c.get("time_dataset", m["tag"] + "_t_" + n))             # noqa: E731
+        dname = lambda n, c: c.get("dataset", "{0}_{1}".format(m["tag"], n))  # noqa: E731
+        volts = [vw.Trace(tname(n, c), dname(n, c), label=label(n, c))
+                 for n, c in m["channels"].items() if c["unit"] == "V"]
+        amps = [vw.Trace(tname(n, c), dname(n, c), label=label(n, c))
+                for n, c in m["channels"].items() if c["unit"] == "A"]
+        if dated and axis == "local":
+            xlabel = "Local time (UTC{0}); first sample {1}".format(m.get("t0_local", "")[-6:], m.get("t0_local", ""))
+        elif dated:
+            xlabel = "UTC; first sample {0}".format(m.get("t0_utc", ""))
+        else:
+            xlabel = "Time from the first sample (s)"
+        panels = [vw.Panel(traces=t, xlabel=xlabel, ylabel=u, title=u,
+                           xmode="datetime" if dated else "numeric",
+                           x_autorange="exact" if dated else "next-tick")
+                  for t, u in ((volts, "Voltage (V, primary)"), (amps, "Current (A, primary)")) if t]
+        checks = "  ".join("{0} rms {1:.4g} vs F14 {2}".format(
+            c.get("quantity", n), c.get("rms") or 0.0,
+            "{0:.4g} ({1:.3f})".format(c["f14_rms"], c["rms_ratio"]) if c.get("rms_ratio") else "-")
+            for n, c in m["channels"].items())
+        notes = ("Meter {ip} {name}  capture {tag}  meter time {meter_stamp} (as read)  first sample "
+                 "{t0_local} = {t0_utc}\n"
+                 "fs {fs:.1f} Hz ({method})  oscillograph type {type}  chronological ref {chrono_ref}\n"
+                 "{checks}\nratios {ratios}").format(
+            fs=float(m.get("fs_hz") or 0.0), method=m.get("fs_method") or
+            ("derived" if m.get("fs_derived") else "manual"), checks=checks,
+            **{k: m.get(k, "") for k in ("ip", "name", "tag", "meter_stamp", "started_local", "type",
+                                        "chrono_ref", "ratios", "t0_local", "t0_utc")})
+        vw.grid_page(doc, "{0}_{1}".format(m["tag"], registry.short_name(m["ip"])), panels,
+                     title="{0} {1} {2} {3}".format(m["ip"], m.get("name", ""), m["tag"], m["meter_stamp"]),
+                     columns=1, notes=notes)
+    return doc.text()
 
 
 # %% ===========================================================================

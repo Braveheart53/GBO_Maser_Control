@@ -10,7 +10,7 @@
 #
 #  Verified 2026-12-03 (cloud, Linux x86_64): Python 3.7.12, PySide6 6.4.0,
 #  Qt.py 2.0.3, pyqtgraph 0.12.4, numpy 1.21.6, h5py 3.7.0 - all 37 admin
-#  tests pass including the offscreen GUI test, and vszh5_writer 0.0.32
+#  tests pass including the offscreen GUI test, and vszh5_writer 0.0.33 (master)
 #  writes a document.  PySide6 6.4.0 is the newest conda-forge build for
 #  3.7; if it is unavailable on the host use pyside2=5.15 (Qt.py picks it).
 #  pyqtgraph 0.12.4 is the last release that supports Python 3.7.

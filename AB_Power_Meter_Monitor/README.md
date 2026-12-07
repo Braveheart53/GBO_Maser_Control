@@ -17,6 +17,10 @@ meter, crosshair read‑out, zoom and pan while the data update. A full manual (
 
 ## Contents
 
+- [What changed in 1.9.2](#what-changed-in-192)
+- [What changed in 1.9.1](#what-changed-in-191)
+- [What changed in 1.9.0](#what-changed-in-190)
+- [What changed in 1.8.1](#what-changed-in-181)
 - [What changed in 1.8.0](#what-changed-in-180)
 - [What changed in 1.7.0](#what-changed-in-170)
 - [What changed in 1.6.5](#what-changed-in-165)
@@ -47,6 +51,63 @@ meter, crosshair read‑out, zoom and pan while the data update. A full manual (
 - [Change log](#change-log)
 
 ---
+
+## What changed in 1.9.2
+
+* `vszh5_writer.py` is now the **master writer 0.0.33**: master 0.0.32 from the
+  RFI Evaluator plus `VeuszAppender.rename()`. It replaces the monitor's own
+  0.0.19 copy.
+* The "0.0.20" that shipped with 1.9.1 reused a version number already taken
+  by master 0.0.20, so it is withdrawn.
+* The monitor's behaviour and outputs are unchanged.
+
+## What changed in 1.9.1
+
+* **Every trace in the Veusz `.vszh5` documents has a meaningful name**, the same
+  as its legend / key:
+
+  | Kind | Name | Example |
+  |---|---|---|
+  | Parameter | `<meter>_<parameter>_<unit>` | `GBT_L1_Current_A`, `Main_Site_Feeder_Total_Real_Power_W`, `GBT_KW_Hours_Forward_kWh` |
+  | Generic or repeated parameter | `<meter>_<table>_<parameter>` | `GBT_Real_Time_Power_Time` |
+  | Time axis of a table | `<meter>_<table>_datetime` | `GBT_Voltage_Current_datetime` |
+  | Page | `<meter>_<table>_p<n>`, `<meter>_overlay_<group>` | `GBT_Voltage_Current_p1` |
+
+  Meters without a name in `METER_NAMES` use `m<last octet>` (`m50_...`).
+* **Existing documents are renamed in place** on the first append by 1.9.1:
+  the HDF5 datasets are moved (no data copied), the index and the Veusz pages
+  are rewritten, and new rows continue in the renamed datasets.  Needs
+  `vszh5_writer.py` 0.0.33 or later (in this folder).  `VSZH5_LEGACY_NAMES = 1` keeps the
+  old `51_<table>_<param>` names.
+* Overlay legends show the meter name and unit.  Scripts that read datasets
+  by name should look them up in the file's index (`/VszAppend/abmeter_index`,
+  `tables[<table>]["params"][<parameter>]`).
+
+## What changed in 1.9.0
+
+* **Pop-up help everywhere in the GUI.**  Every control, label, output option,
+  button and menu entry shows a tool tip saying what it is, what it is for and
+  how to use it; **Help > What's This?** (Shift+F1) then a click shows the same
+  text for any control.  The plot panels (`ab_live_plots.py` 0.2.0) explain the
+  View and Show boxes, the legend columns (Trace, At cursor, Newest) and the
+  identity line; plots carry What's This text (no hover tip covering the data).
+* Nothing else changed (polling, outputs, exporter, Grafana).
+
+## What changed in 1.8.1
+
+* **Meter names.**  `METER_NAMES` (same names as Grafana and the admin tool) gives
+  the GUI tabs titles like `10.16.130.51  GBT` and the plot / page titles the name.
+* **Veusz dataset names follow the legend** in new `.vszh5` files (1.9.1: all files, see above):
+  `<meter>_<parameter>_<unit>`, e.g. `GBT_L1_Current_A`, `Main_Site_Feeder_Total_Real_Power_W`,
+  `GBT_KW_Hours_Forward_kWh`; the table name is added only when two tables share
+  a parameter name (`GBT_Real_Time_Power_Time`).  Time axes: `GBT_Voltage_Current_time`.
+  Existing files keep their names (the index inside the file maps them);
+  `VSZH5_LEGACY_NAMES = 1` keeps the 1.8.0 names for new files too.
+* **Shadow comparison** (`--data-source shadow`): new verdicts `truncated`
+  (energy counters - the N16 words carry whole kWh / kvarh, the web page shows a
+  fraction) and `known` (Fiber Loop Back: web 64, table -3 on both cards); time
+  rows within 2 s and real-time pages within 35 % count as `live`.  Real map
+  errors remain `DIFFERENT`.
 
 ## What changed in 1.8.0
 

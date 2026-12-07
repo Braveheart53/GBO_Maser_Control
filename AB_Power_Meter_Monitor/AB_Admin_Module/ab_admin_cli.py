@@ -10,12 +10,12 @@
 ===============================================================================
  Title          : AB Power Meter Admin - command line
  Filename       : ab_admin_cli.py
- Version        : 0.3.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.5.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-12-03
- Modified       : 2026-12-03
+ Modified       : 2026-12-07
  Language       : Python 3.7 - 3.12 (standard library only)
  Requires       : ab_admin package (same folder)
  Licence        : GPL-3.0-or-later (GNU General Public License v3.0 or later)
@@ -69,12 +69,16 @@ CLOCK SYNC (0.3.0) - the meters have no NTP client; this PC (on NTP) sets them
     clocksync [--ips site] [--threshold 2] [--clock local|utc]       dry run (read only)
     clocksync --tier 1 --execute                    type 'SYNC CLOCKS' to confirm
     clocksync --tier 1 --execute --unattended      scheduled task / systemd timer
+    meter-settings --ips 10.16.130.54 --clock-sync off     never set this clock
+    meter-settings --ips 10.16.130.51 --clock-trim 1.1     calibrated trim (s)
     Only meters off by more than the threshold are written; before / after
     skews go to <state dir>/clocksync.jsonl.  Templates: scheduling/.
 
 WAVEFORMS (0.2.0) - tier 1 N13 commands (trigger, channel select, release)
     wave --ips A,B --channels V1,I1 --out w.vszh5            one capture now
     wave --channels all --every 15m --count 8 --start 02:00  scheduled
+    wave ... --time-axis local                     pages with local date/time on x
+    wave-axis w.vszh5 utc                          re-draw a recording (capture|local|utc)
     Type 0 meters record Ch-A / Ch-B 12-cycle oscillograms (V1 / I1 here);
     7 channels at up to 10.8 kHz need "set N11 oscillograph_type=1" (tier 2).
 
@@ -111,6 +115,13 @@ REVISION HISTORY
 0.3.0  2026-12-04  clocksync: measure every meter's clock (read only), set only
                    those off by more than --threshold, write on the 1/100 s grid
                    at the right instant, verify; --unattended for schedulers.
+0.4.0  2026-12-07  --element-base defaults to the measured value (site cards 0) and
+                   every write re-checks it; --per-meter-passwords; probe uses the
+                   single-element test; clocksync --trim + suggested trim;
+                   meter-settings (clock sync on/off, trim, name); harmonics;
+                   wave prints fs measured and the RMS check; Min/Max clamp note.
+0.5.0  2026-12-07  wave --time-axis capture|local|utc; wave-axis FILE AXIS re-draws a recording;
+                   wave prints the first-sample time (local and UTC).
 ===============================================================================
 """
 
@@ -134,18 +145,16 @@ from typing import Any, Dict, List, Optional, Sequence  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ab_admin import __version__ as PKG_VERSION  # noqa: E402
-from ab_admin import batch, clocksync, commands, compare, diag, safety, waveform  # noqa: E402
+from ab_admin import batch, clocksync, commands, compare, diag, registry, safety, waveform  # noqa: E402
 from ab_admin.client import MeterAdminClient, TableReading, read_meters  # noqa: E402
 from ab_admin.schema_pm2 import TABLES, TIER_NAMES, get_table  # noqa: E402
 from ab_admin.transport_csp import CspError, CspTransport, probe_ports  # noqa: E402
 from ab_admin.pccc import PcccError  # noqa: E402
 
-__version__ = "0.3.0"
+__version__ = "0.5.0"
 
 #: The five site meters (names as used in the Grafana dashboard).
-SITE_METERS: Dict[str, str] = {"10.16.130.50": "East Feeder and 40ft", "10.16.130.51": "GBT",
-                               "10.16.130.52": "20m and 85-1 and Interferometer", "10.16.130.53": "140ft",
-                               "10.16.130.54": "Main Site Feeder"}
+SITE_METERS: Dict[str, str] = registry.SITE_METERS   # 0.4.0: one list (ab_admin/registry.py)
 
 
 # %% ===========================================================================
@@ -184,6 +193,11 @@ def _client(args: argparse.Namespace, ip: Optional[str] = None) -> MeterAdminCli
                             timeout=args.timeout, lsap_control=args.lsap_control, min_interval_s=args.interval)
 
 
+def _passwords(args: argparse.Namespace, ips: Sequence[str]) -> Any:
+    """One password for all meters, or a PasswordBook with --per-meter-passwords (0.4.0)."""
+    return safety.get_passwords(list(ips), per_meter=bool(getattr(args, "per_meter_passwords", False)))
+
+
 def _confirm(args: argparse.Namespace, plan: safety.WritePlan) -> bool:
     """Operator confirmation: type the IP (or --confirm <ip>)."""
     if args.confirm:
@@ -211,7 +225,7 @@ def _run_plan(args: argparse.Namespace, meter: MeterAdminClient, plan: safety.Wr
         print("Cancelled - nothing was sent.")
         safety.audit("write-cancelled", ip=plan.ip, table=plan.table_key, description=plan.description)
         return 1
-    password = safety.get_password() if get_table(plan.table_key).password_element else None
+    password = _passwords(args, [plan.ip]) if get_table(plan.table_key).password_element else None
     result = meter.execute(plan, policy, password)
     password = None                                     # noqa: F841 - drop the reference
     print(("OK: " if result.ok else "FAILED: ") + result.message)
@@ -268,15 +282,20 @@ def cmd_probe(args: argparse.Namespace) -> int:
             print("  Diagnostic status (raw hex): {0}".format(meter.diagnostic_status().hex()))
         except (CspError, PcccError) as exc:
             print("  Diagnostic status not supported: {0}".format(exc))
-        bases = compare.detect_element_base(meter)
-        for base in ("1", "0"):
-            print("  element_base {0}: score {1}/3 - {2}".format(base, bases[base]["score"], "; ".join(bases[base]["notes"])))
-        best = bases["best"]
+        best = meter.detect_element_base()             # 0.4.0: single-element test, saved per meter
+        try:
+            bases = compare.detect_element_base(meter)     # F14 plausibility (whole reads; may tie)
+            for base in ("1", "0"):
+                print("  F14 plausibility, element_base {0}: {1}/3 - {2}".format(
+                    base, bases[base]["score"], "; ".join(bases[base]["notes"])))
+        except Exception as exc:                          # noqa: BLE001 - informational only
+            print("  F14 plausibility check failed: {0}".format(exc))
         if best is None:
-            print("  ELEMENT NUMBERING UNCLEAR - do not write; send this output for analysis.")
+            print("  ELEMENT NUMBERING UNCLEAR - writes will be refused; send this output for analysis.")
             return 2
         meter.element_base = best
-        print("  -> use --element-base {0}".format(best))
+        print("  -> element base {0} measured (offset 5 of N30 returned elements {1}); saved for {2}".format(
+            best, "5-6" if best == 0 else "6-7", ip))
         diag = meter.read_table("N30").values
         for key in ("bulletin_number", "master_module_frn", "options_bit_field", "smart_communication_card_type",
                     "smart_communication_card_frn", "device_id", "block_write_error_block_size_id",
@@ -471,7 +490,7 @@ def _run_session(args: argparse.Namespace, planner: Any, label: str, parallel: b
         safety.audit("session-cancelled", session=prepared["session"], meters=runnable)
         return 1
     needs_pw = any(get_table(e["plan"].table_key).password_element for e in prepared["entries"] if "plan" in e)
-    password = safety.get_password() if needs_pw else None
+    password = _passwords(args, [e["ip"] for e in prepared["entries"] if "plan" in e]) if needs_pw else None
     manifest = batch.execute(prepared, lambda ip: _client(args, ip), policy, password, planner, parallel=parallel,
                              continue_on_error=bool(getattr(args, "continue_on_error", False)),
                              reason=getattr(args, "reason", "") or "")
@@ -560,8 +579,8 @@ def cmd_wave(args: argparse.Namespace) -> int:
                 st = waveform.osc_settings(meter)
             chans = waveform.resolve_channels(args.channels.split(","), st)
             plan[ip] = (st, chans)
-            print("{0:<15} type {1} ({2}), fs {3:.6g} Hz{4}, channels {5}".format(
-                ip, st["oscillograph_type"], st["type_text"], st["fs_hz"], " (derived)" if st["fs_derived"] else "",
+            print("{0:<15} type {1} ({2}), fs {3}, channels {5}".format(
+                ip, st["oscillograph_type"], st["type_text"], waveform.fs_text(st), "",
                 ", ".join("{0}={1}".format(waveform.CHANNELS[c], st["channels"][c]) for c in chans)))
         except Exception as exc:                        # noqa: BLE001
             print("{0:<15} NOT USED: {1}".format(ip, exc))
@@ -594,7 +613,7 @@ def cmd_wave(args: argparse.Namespace) -> int:
     if not ok:
         print("Cancelled.")
         return 1
-    password = safety.get_password()
+    password = _passwords(args, list(plan))
     lock = _th.Lock()
 
     def one(ip: str) -> None:
@@ -602,10 +621,21 @@ def cmd_wave(args: argparse.Namespace) -> int:
         with _client(args, ip) as meter:
             cap = waveform.capture(meter, policy, password, chans, st, capture_no=args.capture)
         with lock:
-            tag = waveform.append_vszh5(args.out, cap)
-            print("{0}  {1:<15} capture {2}: {3}".format(_dt.datetime.now().strftime("%H:%M:%S"), ip, tag,
-                                                               ", ".join("{0} {1} pts".format(n, len(c["counts"]))
-                                                                         for n, c in cap.channels.items())))
+            tag = waveform.append_vszh5(args.out, cap, time_axis=args.time_axis)
+            print("{0}  {1:<15} capture {2}: {3}; fs {4:.1f} Hz ({5:.1f} points/cycle); meter time {6}".format(
+                _dt.datetime.now().strftime("%H:%M:%S"), ip, tag,
+                ", ".join("{0} {1} pts".format(c["quantity"], len(c["counts"])) for c in cap.channels.values()),
+                cap.settings["fs_hz"], cap.samples_per_cycle or 0.0, cap.meter_stamp))
+            if cap.t0_epoch is not None:
+                print("{0:<26}first sample {1} = {2} (PC/NTP time)".format(
+                    "", waveform.iso_time(cap.t0_epoch, "local"), waveform.iso_time(cap.t0_epoch, "utc")))
+            for c in cap.channels.values():
+                if c.get("rms_ratio"):
+                    print("{0:<26}{1} rms {2:.5g} {3} vs F14 {4:.5g} -> ratio {5:.3f}".format(
+                        "", c["quantity"], c["rms"], c["unit"], c["f14_rms"], c["rms_ratio"]))
+            for w in cap.warnings:
+                print("{0:<26}WARNING: {1}".format("", w))
+
     try:
         for when in times:
             wait = (when - _dt.datetime.now()).total_seconds()
@@ -619,6 +649,13 @@ def cmd_wave(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("Stopped by Ctrl+C (every running capture released its hold).")
     password = None                                     # noqa: F841
+    return 0
+
+
+def cmd_wave_axis(args: argparse.Namespace) -> int:
+    """Change the time axis of an existing waveform recording (0.5.0)."""
+    waveform.set_time_axis(args.file, args.axis)
+    print("{0}: pages now use '{1}' ({2}).".format(args.file, args.axis, waveform.TIME_AXES[args.axis]))
     return 0
 
 
@@ -655,9 +692,9 @@ def cmd_clocksync(args: argparse.Namespace) -> int:
             if not ok:
                 print("Cancelled - nothing was written.")
                 return 1
-        password = safety.get_password()
+        password = _passwords(args, ips)
     results = clocksync.run(ips, lambda ip: _client(args, ip), policy, password, args.threshold, args.clock,
-                            execute=bool(args.execute))
+                            execute=bool(args.execute), trim_s=args.trim)
     password = None                                     # noqa: F841
     if args.json:
         print(json.dumps(results, indent=2, default=str))
@@ -667,14 +704,48 @@ def cmd_clocksync(args: argparse.Namespace) -> int:
             b, a = r.get("before", {}), r.get("after", {})
             rows.append((r["ip"], SITE_METERS.get(r["ip"], ""), b.get("meter_time", "") or "",
                          clocksync.skew_text(b.get("skew_s")) if b else "", r["action"],
-                         clocksync.skew_text(a.get("skew_s")) if a else ""))
-        print(_table_text(rows, ["IP", "Name", "Meter clock", "Skew before", "Action", "Skew after"]))
+                         clocksync.skew_text(a.get("skew_s")) if a else "",
+                         "" if r.get("trim_s") in (None, 0, 0.0) else "{0:+.2f}".format(r["trim_s"]),
+                         "" if r.get("suggested_trim_s") is None else "{0:+.2f}".format(r["suggested_trim_s"])))
+        print(_table_text(rows, ["IP", "Name", "Meter clock", "Skew before", "Action", "Skew after", "Trim s",
+                                 "Suggested trim s"]))
+        for r in results:
+            if r.get("suggested_trim_s") is not None and abs(r["suggested_trim_s"] - r.get("trim_s", 0.0)) > 0.2:
+                print("  {0}: store the trim with  meter-settings --ips {0} --clock-trim {1:+.2f}".format(
+                    r["ip"], r["suggested_trim_s"]))
         print("PC clock: {0} ({1}); threshold {2} s; log {3}".format(
             datetime.datetime.now().isoformat(sep=" ", timespec="seconds"), args.clock, args.threshold,
             os.path.join(safety.state_dir(), "clocksync.jsonl")))
         if not args.execute:
             print("DRY RUN - nothing was written.  Add --execute --tier 1 (and --unattended in a scheduled task).")
     return clocksync.exit_code(results)
+
+
+def cmd_meter_settings(args: argparse.Namespace) -> int:
+    """Show or change the per-meter settings in meters.json (0.4.0)."""
+    ips = _ips(args)
+    changes: Dict[str, Any] = {}
+    if args.clock_sync:
+        changes["clock_sync"] = args.clock_sync == "on"
+    if args.clock_trim is not None:
+        changes["clock_trim_s"] = float(args.clock_trim)
+    if args.element_base_set is not None:
+        changes["element_base"] = int(args.element_base_set)
+        changes["element_base_checked"] = "set by operator " + safety.utc_iso()
+    if args.name:
+        changes["name"] = args.name
+    rows = []
+    for ip in ips:
+        if changes:
+            registry.update(ip, **changes)
+            safety.audit("meter-settings", ip=ip, changes=changes)
+        st = registry.settings(ip)
+        rows.append((ip, registry.name(ip), st.get("element_base", "(0 default)"),
+                     "on" if st.get("clock_sync", True) else "OFF", "{0:+.2f}".format(registry.clock_trim_s(ip)),
+                     st.get("element_base_checked", "")))
+    print(_table_text(rows, ["IP", "Name", "Element base", "Clock sync", "Clock trim s", "Base checked"]))
+    print("Registry: {0}".format(registry.path()))
+    return 0
 
 
 def cmd_wiring(args: argparse.Namespace) -> int:
@@ -708,6 +779,8 @@ def cmd_log(args: argparse.Namespace) -> int:
     with _client(args) as meter:
         plan = commands.plan_log_selection(meter, log_id, args.count, not args.reverse, args.first_param)
         print(plan.summary())
+        if log_id == 24 and args.first_param + args.count - 1 > 84:
+            print("note: Min/Max has parameters 1-84; record count reduced to {0}".format(85 - args.first_param))
         if args.tier < 1:
             print("Selecting a log writes N22 (tier 1): rerun with --tier 1.")
             return 2
@@ -721,6 +794,37 @@ def cmd_log(args: argparse.Namespace) -> int:
                 print(json.dumps(record.as_dict(), default=str))
             else:
                 _print_reading(record)
+    return 0
+
+
+def cmd_harmonics(args: argparse.Namespace) -> int:
+    """Select the harmonic channel (N13, tier 1) and read F23-F28 (0.4.0)."""
+    from ab_admin.schema_pm2 import HARMONIC_CHANNEL
+    names = {v.lower().replace(" ", ""): k for k, v in HARMONIC_CHANNEL.items()}
+    names.update({"v1": 1, "i1": 2, "v2": 3, "i2": 4, "v3": 5, "i3": 6, "i4": 7})
+    text = str(args.channel).strip().lower().replace(" ", "")
+    channel = int(text) if text.isdigit() else names.get(text)
+    if channel not in HARMONIC_CHANNEL:
+        print("channel must be 1-7 or one of: {0}".format(", ".join(HARMONIC_CHANNEL.values())))
+        return 2
+    policy = safety.SafetyPolicy(args.tier)
+    try:
+        policy.check(1)
+    except safety.SafetyError as exc:
+        print("REFUSED:", exc, "(selecting the channel is an N13 command: --tier 1)")
+        return 2
+    with _client(args) as meter:
+        password = _passwords(args, [meter.ip])
+        result, readings = commands.read_harmonics(meter, policy, password, channel)
+        password = None                                 # noqa: F841
+        if not result.ok:
+            print("FAILED:", result.message)
+            return 3
+        for key, reading in readings.items():
+            if args.json:
+                print(json.dumps({key: reading.as_dict()}, default=str))
+            else:
+                _print_reading(reading)
     return 0
 
 
@@ -815,8 +919,12 @@ def build_parser() -> argparse.ArgumentParser:
                                          "DESCRIPTION")[1].split("REVISION HISTORY")[0])
     parser.add_argument("--ip", help="meter IP address (site meters: {0})".format(", ".join(SITE_METERS)))
     parser.add_argument("--port", type=int, default=2222, help="CSP TCP port (default 2222)")
-    parser.add_argument("--element-base", type=int, default=1, choices=(0, 1),
-                        help="manual element that maps to PCCC element 0 (probe tells; default 1)")
+    parser.add_argument("--element-base", type=int, default=None, choices=(0, 1),
+                        help="manual element that maps to PCCC element 0; default: the value measured for "
+                             "the meter (registry), else 0 (site 1403-NENET cards). Writes always re-check it.")
+    parser.add_argument("--per-meter-passwords", action="store_true",
+                        help="ask one unit password per meter (or AB_ADMIN_PASSWORD_<ip_with_underscores>); "
+                             "default: one password (AB_ADMIN_PASSWORD) for all meters")
     parser.add_argument("--max-bytes", type=int, default=236,
                         help="largest read reply, bytes (default 236 = whole-table reads; 0.0.2 - the card "
                              "may ignore element offsets, so chunked reads are avoided)")
@@ -926,7 +1034,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--count", type=int, default=1, help="number of scheduled captures")
     p.add_argument("--start", help="first capture at HH:MM (local; next occurrence)")
     p.add_argument("--capture", type=int, choices=(1, 2), default=1, help="capture #1 or #2 (2-capture types)")
+    p.add_argument("--time-axis", choices=("capture", "local", "utc"), default=None,
+                   help="x axis of the recording's pages: capture = seconds from the first sample, local = "
+                        "local date/time (ISO 8601 with UTC offset in the label), utc = UTC "
+                        "(default: the file's last choice, else capture). All three are always stored.")
     p.set_defaults(func=cmd_wave)
+    p = sub.add_parser("wave-axis", help="re-draw an existing waveform recording with another time axis "
+                                         "(no meter access)")
+    p.add_argument("file", help="waveform .vszh5 recording")
+    p.add_argument("axis", choices=("capture", "local", "utc"))
+    p.set_defaults(func=cmd_wave_axis)
     p = sub.add_parser("clocksync", parents=[write_opts],
                        help="set the meter clocks from this (NTP-synchronised) PC when off by > threshold")
     p.add_argument("--ips", help="comma-separated or 'site' (default: --ip, else the five site meters)")
@@ -935,7 +1052,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--clock", choices=("local", "utc"), default="local", help="time written (default local)")
     p.add_argument("--unattended", action="store_true",
                    help="no typed confirmation (scheduled task); password from AB_ADMIN_PASSWORD only")
+    p.add_argument("--trim", type=float, default=None,
+                   help="seconds added to the written time (default: the meter's stored clock trim, else 0)")
     p.set_defaults(func=cmd_clocksync)
+    p = sub.add_parser("meter-settings", help="show / set per-meter settings (no meter access, no writes)")
+    p.add_argument("--ips", help="comma-separated or 'site' (default: --ip, else the five site meters)")
+    p.add_argument("--clock-sync", choices=("on", "off"), help="off: clocksync never writes this meter")
+    p.add_argument("--clock-trim", type=float, help="seconds added to the time written by clocksync")
+    p.add_argument("--element-base-set", type=int, choices=(0, 1), dest="element_base_set",
+                   help="store an element base (normally measured by probe / before the first write)")
+    p.add_argument("--name", help="display name")
+    p.set_defaults(func=cmd_meter_settings)
+    p = sub.add_parser("harmonics", parents=[write_opts],
+                       help="select the harmonic channel (N13, tier 1) and read F23-F28")
+    p.add_argument("channel", help="1-7 or V1 I1 V2 I2 V3 I3 I4")
+    p.set_defaults(func=cmd_harmonics)
     p = sub.add_parser("wiring", help="CT / PT wiring plausibility (read only)")
     p.add_argument("--ips")
     p.set_defaults(func=cmd_wiring)

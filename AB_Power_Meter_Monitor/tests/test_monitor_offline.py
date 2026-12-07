@@ -90,6 +90,16 @@ from ab_meter_emulator import start_emulators  # noqa: E402
 HOSTS = ["127.0.0.2", "127.0.0.3"]
 
 
+
+def _vsz_dataset(hdf, tname, param):
+    """1.8.1: dataset name of (table, parameter) from the file's own index
+    (/VszAppend/abmeter_index) - names now follow the legend (GBT_L1_Current_A)."""
+    import json as _json
+    raw = hdf["VszAppend/abmeter_index"][()]
+    raw = raw.decode() if isinstance(raw, bytes) else (raw[0].decode() if hasattr(raw, "__len__") and
+                                                        not isinstance(raw, str) else raw)
+    return _json.loads(raw)["tables"][tname]["params"][param]
+
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -177,7 +187,7 @@ def test_no_loss_no_duplicates_across_flush() -> str:
     column = header.index("Total Real Power")
     csv_values = np.array([float(r[column]) for r in rows])
     with h5py.File(f"{folder}/veusz/ABMeter_{ip}.vszh5", "r") as hdf:
-        vsz_values = hdf["Veusz/Data/2_Real_Time_Power_Table_Total_Real_Power/data"][()]
+        vsz_values = hdf["Veusz/Data/%s/data" % _vsz_dataset(hdf, "Real_Time_Power_Table", "Total Real Power")][()]
     assert np.allclose(csv_values, vsz_values), (csv_values, vsz_values)
     from astropy.io import fits
     with fits.open(f"{folder}/fits/ABMeter_{ip}.fits") as hdul:

@@ -56,6 +56,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.dont_write_bytecode = True
@@ -83,7 +84,7 @@ __version__ = "0.3.1"
 class EmulatorCase(unittest.TestCase):
     """Starts one emulator per test class; each test gets a fresh client."""
 
-    element_base = 1
+    element_base = 0          # 0.4.0: real site card (offsets from 1, offset 0 clamped)
     emu_max_bytes = 236
 
     @classmethod
@@ -104,6 +105,7 @@ class EmulatorCase(unittest.TestCase):
     def client(self, **kwargs: object) -> MeterAdminClient:
         kwargs.setdefault("min_interval_s", 0.0)
         kwargs.setdefault("timeout", 3.0)
+        kwargs.setdefault("element_base", self.element_base)
         meter = MeterAdminClient("127.0.0.1", self.port, **kwargs)
         self.addCleanup(meter.close)
         return meter
@@ -187,24 +189,68 @@ class TestReads(EmulatorCase):
             self.client().read_table("N13")
 
     def test_element_base_detection(self) -> None:
-        result = compare.detect_element_base(self.client())
-        self.assertEqual(result["best"], 1)
+        # 0.4.0: the single-element test tells the real card apart; F14 scoring ties
+        self.assertEqual(self.client().detect_element_base(save=False), self.element_base)
 
     def test_parallel_two_meters(self) -> None:
         out = read_meters(["127.0.0.1", "127.0.0.1"], ["F14", "N30"],
-                          factory=lambda ip: MeterAdminClient(ip, self.port, min_interval_s=0))
+                          factory=lambda ip: MeterAdminClient(ip, self.port, min_interval_s=0, element_base=self.element_base))
         self.assertTrue(all(not isinstance(v, Exception) for per in out.values() for v in per.values()))
 
 
-class TestElementBaseZero(EmulatorCase):
-    element_base = 0
+class TestElementBaseOne(EmulatorCase):
+    """A standard SLC card (offset 0 = element 1)."""
+    element_base = 1
 
-    def test_detects_zero(self) -> None:
-        meter = self.client()
-        result = compare.detect_element_base(meter)
-        self.assertEqual(result["best"], 0)
-        meter.element_base = 0
+    def test_detects_one(self) -> None:
+        meter = self.client(element_base=0)
+        self.assertEqual(meter.detect_element_base(save=False), 1)
+        meter.element_base = 1
         self.assertEqual(meter.read_table("F14").values["phase_rotation"].text, "ABC")
+
+    def test_write_corrects_wrong_base(self) -> None:
+        """A write with the wrong configured base is re-based, not sent shifted."""
+        meter = self.client(element_base=0)
+        res = meter.execute(commands.plan_command(meter, "clear_minmax_log"), safety.SafetyPolicy(1), 1234)
+        self.assertTrue(res.ok, res.message)
+        self.assertEqual(meter.element_base, 1)
+
+
+class TestLogsAndHarmonics(EmulatorCase):
+    """0.4.0: Min/Max range clamp; harmonic channel select + read."""
+
+    def test_minmax_count_clamped(self) -> None:
+        plan = commands.plan_log_selection(self.client(), 24, 10, True, 80)
+        changed = {c.key: c.new for c in plan.changes}
+        self.assertEqual(changed["maximum_number_of_data_sets"], "5")
+
+    def test_harmonics_select_and_read(self) -> None:
+        res, readings = commands.read_harmonics(self.client(), safety.SafetyPolicy(1), 1234, 3, settle_s=0.0)
+        self.assertTrue(res.ok, res.message)
+        self.assertEqual(sorted(readings), ["F23", "F24", "F25", "F26", "F27", "F28"])
+        self.assertIn("harmonic_channel_3", self.model.events_applied)
+
+
+class TestRealCardStatus(EmulatorCase):
+    """2026-12-04: with base 1 the N30 status read returned GP status bits (2)
+    -> false 'wrong password'.  The base check before a write prevents it."""
+
+    def test_base1_client_write_ok_on_real_card(self) -> None:
+        meter = self.client(element_base=1)
+        res = meter.execute(commands.plan_command(meter, "clear_minmax_log"), safety.SafetyPolicy(1), 1234)
+        self.assertTrue(res.ok, res.message)
+        self.assertEqual(meter.element_base, 0)
+
+    def test_per_meter_password_book(self) -> None:
+        meter = self.client()
+        book = safety.PasswordBook({"127.0.0.1": 1234}, default=1)
+        res = meter.execute(commands.plan_command(meter, "clear_minmax_log"), safety.SafetyPolicy(1), book)
+        self.assertTrue(res.ok, res.message)
+        bad = safety.PasswordBook({"10.0.0.9": 1234}, default=1)
+        res = meter.execute(commands.plan_command(meter, "clear_minmax_log"), safety.SafetyPolicy(1), bad)
+        self.assertFalse(res.ok)
+        self.assertIn("N13", res.message)
+        self.assertNotIn("1234", repr(book))
 
 
 class TestSmallBuffer(EmulatorCase):
@@ -447,7 +493,7 @@ class TestOffsetIgnored(EmulatorCase):
 # =============================================================================
 class TestSessions(EmulatorCase):
     def factory(self, ip):
-        return MeterAdminClient(ip, self.port, min_interval_s=0.0, timeout=3.0)
+        return MeterAdminClient(ip, self.port, min_interval_s=0.0, timeout=3.0, element_base=self.element_base)
 
     def test_set_time_session_utc(self):
         planner = batch.planner_command("set_time", clock="utc")
@@ -522,10 +568,13 @@ class TestWaveform(EmulatorCase):
         seen = []
         cap = waveform.capture(meter, safety.SafetyPolicy(1), 1234, [8, 9], st,
                                on_block=lambda ch, pts, b, n: seen.append((ch, len(pts), b, n)))
-        self.assertEqual(len(cap.channels["ChA"]["counts"]), 432)
+        self.assertEqual(len(cap.channels["ChA"]["counts"]), 2592)     # 0.4.0: as on the real meters
         self.assertEqual(cap.channels["ChA"]["quantity"], "V1")
         self.assertEqual(cap.channels["ChB"]["quantity"], "I1")
-        self.assertEqual(seen[-1][2], 9)                          # 9 blocks of 48 points
+        self.assertEqual(seen[-1][2], 54)                         # 54 blocks of 48 points
+        self.assertAlmostEqual(cap.samples_per_cycle, 184.92, delta=0.3)   # fs measured, not assumed
+        self.assertAlmostEqual(cap.settings["fs_hz"] / cap.line_hz, 184.92, delta=0.3)
+        self.assertIsNotNone(cap.channels["ChA"]["rms_ratio"])     # F14 cross-check present
         self.assertFalse(self.model.osc["ready"], "hold must be released")
         self.assertIn("clear_osc_hold_1", self.model.events_applied)
 
@@ -547,8 +596,17 @@ class TestWaveform(EmulatorCase):
             sys.path.insert(0, ROOT)
             import vszh5_writer as vw
             names = vw.dataset_names(path)
-            self.assertIn("c001_V1", names)
-            self.assertIn("c002_I1_counts", names)
+            self.assertIn("c001_m1_V1_V", names)               # 0.4.0 legend-style names
+            self.assertIn("c002_m1_I1_counts", names)
+            self.assertIn("c001_m1_t_s", names)
+            self.assertIn("c001_m1_t_local", names)            # 0.5.0 time axes
+            self.assertIn("c001_m1_t_utc", names)
+            waveform.set_time_axis(path, "local")
+            with vw.VeuszAppender(path) as app:
+                self.assertEqual(app.get_meta("time_axis"), "local")
+            self.assertIsNotNone(cap.t0_epoch)
+            self.assertLess(abs(cap.t0_epoch - time.time()), 30.0)
+            self.assertRegex(waveform.iso_time(cap.t0_epoch, "local"), r"^\d{4}-\d\d-\d\dT.*[+-]\d\d:\d\d$")
             self.assertEqual(len(vw.page_names(path)), 2)
         finally:
             self.model.t["N11"][25] = 0
@@ -578,7 +636,7 @@ class TestWaveform(EmulatorCase):
 # =============================================================================
 class TestClockSync(EmulatorCase):
     def factory(self, ip):
-        return MeterAdminClient(ip, self.port, min_interval_s=0.0, timeout=3.0)
+        return MeterAdminClient(ip, self.port, min_interval_s=0.0, timeout=3.0, element_base=self.element_base)
 
     def tearDown(self):
         self.model.clock_offset = 0.0
@@ -635,11 +693,20 @@ class TestGui(EmulatorCase):
         try:
             window.read_table_blocking("F14")
             self.assertGreater(window.table_widget.rowCount(), 20)
-            rows = diag.inventory(["127.0.0.1"], factory=lambda ip: MeterAdminClient(ip, self.port, timeout=3.0),
+            rows = diag.inventory(["127.0.0.1"], factory=lambda ip: MeterAdminClient(ip, self.port, timeout=3.0, element_base=self.element_base),
                                   registry=os.path.join(os.environ["AB_ADMIN_HOME"], "gui_meters.json"),
                                   url_template="http://{ip}:" + str(self.web.server_address[1]) + "/{page}")
             window._fill_meters(rows)                            # 0.1.0 Meters tab
             self.assertEqual(window.meters_table.rowCount(), 1)
+            # 0.6.0: every control and every table cell carries pop-up help
+            from Qt import QtWidgets as _W
+            bare = [type(w).__name__ + ":" + (w.text() if hasattr(w, "text") else "")
+                    for w in window.findChildren(_W.QWidget)
+                    if isinstance(w, (_W.QPushButton, _W.QCheckBox, _W.QComboBox, _W.QAbstractSpinBox))
+                    and not w.toolTip()]
+            self.assertEqual(bare, [])
+            self.assertTrue(window.table_widget.item(0, 2).toolTip())
+            self.assertTrue(window.meters_table.item(0, 1).toolTip())
             self.assertEqual(window.meters_table.item(0, 2).text(), "00:00:BC:08:06:FF")
             # 0.3.0 clock check (read only) from the Meters tab
             from Qt import QtWidgets as _W0

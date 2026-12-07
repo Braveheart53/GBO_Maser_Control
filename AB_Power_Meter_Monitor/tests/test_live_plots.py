@@ -269,7 +269,7 @@ def test_g1_g2_g3_tabs_values_legend() -> None:
     try:
         assert window._live is not None, "pyqtgraph backend not active"
         tabs = [window._tab_widget.tabText(i) for i in range(window._tab_widget.count())]
-        assert tabs == ["Meter %s" % ip for ip in HOSTS], tabs
+        assert tabs == [abm.meter_label(ip) for ip in HOSTS], tabs          # 1.8.1: "IP  name"
         for index, ip in enumerate(HOSTS):
             window._tab_widget.setCurrentIndex(index)
             _settle(*_QT[::3])

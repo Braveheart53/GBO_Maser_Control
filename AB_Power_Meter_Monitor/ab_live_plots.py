@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Monitor - interactive live plots
  Filename       : ab_live_plots.py
- Version        : 0.1.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.2.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -77,6 +77,8 @@ REVISION HISTORY
                    plot, crosshair shared by all plots of a meter, three views,
                    window presets, identity line, gaps for outages,
                    Ctrl+wheel zoom in a scrolling tab, start-up self test.
+0.2.0  2026-12-07  Pop-up help (tool tips and What's This) on every control,
+                   legend column and plot; identity line names the meter.
                    Found while testing and fixed before release: pyqtgraph's
                    parentless menus outlived deleted plots (PySide6 6.2);
                    setData([], []) kept display arrays (now clear());
@@ -102,7 +104,7 @@ from qtpy import QtGui, QtWidgets  # noqa: E402
 from qtpy.QtCore import Qt, Signal  # noqa: E402
 import pyqtgraph as pg  # noqa: E402
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 logger = logging.getLogger("ABMonitor")
 
 # %% ===========================================================================
@@ -307,6 +309,9 @@ class TracePlot(QtWidgets.QWidget):
                                   axisItems={"bottom": _DateAxisItem(orientation="bottom"),
                                              "left": _AxisItem(orientation="left")})
         self.widget.setMinimumHeight(PLOT_HEIGHT)
+        self.widget.setWhatsThis("Readings of this meter against local time (x) in '{0}' (y).\n"
+                               "Gaps = polls without data. Hover for the crosshair values in the "
+                               "legend column on the right. (What's This help, not a hover tip, so it never covers the plot.)".format(unit or "no unit"))
         self.plot = self.widget.getPlotItem()
         self.view = self.plot.getViewBox()
         self.plot.showGrid(x=True, y=True, alpha=0.25)
@@ -333,6 +338,13 @@ class TracePlot(QtWidgets.QWidget):
         column.addWidget(self.header)
         self.table = QtWidgets.QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["Trace", "At cursor", "Newest"])
+        for col, tip in enumerate((
+                "Trace: one parameter of this plot, in the colour of its line.\n"
+                "Untick the box to hide the line (the data stay in memory).",
+                "At cursor: the value of each trace at the time under the mouse\n"
+                "crosshair (the crosshair is shared by all plots of this meter).",
+                "Newest: the most recent reading of each trace held in memory.")):
+            self.table.horizontalHeaderItem(col).setToolTip(tip)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
@@ -585,6 +597,10 @@ class MeterPanel(QtWidgets.QWidget):
         self.identity = QtWidgets.QLabel("Meter {0}: no data yet".format(ip))
         self.identity.setTextFormat(Qt.TextFormat.RichText)
         self.identity.setWordWrap(True)
+        self.identity.setToolTip("Meter identity from its own tables: the address it reports, the newest "
+                                 "poll time and how many readings are in memory.\nIf the reported address "
+                                 "differs from the polled one, the monitor logs a warning (port forwarding / "
+                                 "duplicate address).")
         outer.addWidget(self.identity)
         # --- controls ------------------------------------------------------------------------
         bar = QtWidgets.QHBoxLayout()
@@ -593,6 +609,15 @@ class MeterPanel(QtWidgets.QWidget):
         for key, text in VIEW_TEXT.items():
             self.view_box.addItem(text, key)
         self.view_box.setCurrentIndex(list(VIEW_TEXT).index(self.view_name))
+        view_tips = {"unit": "One plot per unit (all volts together, all amps together ...). "
+                             "Best for comparing phases.",
+                     "table": "One plot per meter table / web page (Voltage-Current, Real-Time Power, "
+                              "Demand ...), mixed units.",
+                     "overlay": "The monitor's overlay groups (e.g. all currents, all powers) across tables."}
+        for i, key in enumerate(VIEW_TEXT):
+            self.view_box.setItemData(i, view_tips.get(key, ""), Qt.ItemDataRole.ToolTipRole)
+        self.view_box.setToolTip("View: how the parameters of this meter are grouped into plots.\n"
+                                 "by unit / by table / overlay groups (hover an entry for details).")
         self.view_box.currentIndexChanged.connect(self._view_changed)
         bar.addWidget(self.view_box)
         bar.addWidget(QtWidgets.QLabel("Show:"))
@@ -603,6 +628,9 @@ class MeterPanel(QtWidgets.QWidget):
         self.window_box.setCurrentIndex(presets.index(self.window_s) if self.window_s in presets
                                         else presets.index(3600))
         self.window_s = int(self.window_box.currentData())
+        self.window_box.setToolTip("Show: time span on the x axis, ending at the newest reading.\n"
+                                   "'all in memory' = everything since the start or the last RAM flush\n"
+                                   "(older rows are on disk in the CSV / .vszh5 outputs).")
         self.window_box.currentIndexChanged.connect(self._window_changed)
         bar.addWidget(self.window_box)
         self.follow = QtWidgets.QCheckBox("Follow newest")
@@ -620,6 +648,9 @@ class MeterPanel(QtWidgets.QWidget):
                                 + ("Ctrl+wheel" if WHEEL_NEEDS_CTRL else "wheel")
                                 + ": zoom · right-click: menu / export")
         hint.setStyleSheet("color: #8c8fa1;")
+        hint.setToolTip("Mouse: left-drag pans, right-drag zooms one axis, the wheel zooms "
+                        + ("while Ctrl is held" if WHEEL_NEEDS_CTRL else "") + ",\nright-click opens the "
+                        "pyqtgraph menu (auto-range, export as PNG / SVG / CSV).")
         bar.addWidget(hint)
         outer.addLayout(bar)
         # --- scrolling column of plots ---------------------------------------------------
@@ -629,6 +660,7 @@ class MeterPanel(QtWidgets.QWidget):
         self.column.setSpacing(6)
         self.empty = QtWidgets.QLabel("No readings of this meter in memory yet.")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setToolTip("Plots appear after the first successful poll of this meter.")
         self.column.addWidget(self.empty)
         self.column.addStretch(1)
         self.scroller = QtWidgets.QScrollArea()
