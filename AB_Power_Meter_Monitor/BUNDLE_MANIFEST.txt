@@ -1,4 +1,4 @@
-AB Power Meter work - local bundle 2026-12-07 (rev D: monitor 1.9.2 + admin 0.6.1)
+AB Power Meter work - local bundle 2026-12-07 (rev E: monitor 1.9.2 + admin 0.6.1, documentation pass)
 =============================================
 Folder name kept as on GitHub (GBO_Maser_Control/AB_Power_Meter_Monitor_1.7.0)
 so the archive extracts straight over the repo folder.
@@ -6,7 +6,15 @@ so the archive extracts straight over the repo folder.
 Base     : GitHub Braveheart53/GBO_Maser_Control, commit 09b6c3c (2026-12-03),
            folder AB_Power_Meter_Monitor_1.7.0 (downloaded read-only).
 Overlays : (built locally by Claude; nothing was pushed to GitHub)
-  * rev D (this archive) - one vszh5_writer everywhere: master 0.0.33 (master
+  * rev E (this archive) - documentation only; code unchanged from rev D.
+    NEW docs/AB_Architecture.md/.pdf, docs/AB_Operator_Runbook.md/.pdf,
+    docs/AB_Onboarding_Software_Team.md/.pdf (0.0.1, figures in docs/figures/ab_*.png).
+    README.md and AB_Admin_Module/README_admin.md restructured (quick start,
+    documentation map, current facts); the change history moved verbatim to
+    CHANGELOG.md and AB_Admin_Module/CHANGELOG_admin.md (+ PDFs, LuaLaTeX).
+    AB_Admin_Module/scheduling/ templates 0.6.1 (clock sync .51 only, shared
+    AB_ADMIN_HOME state folder).
+  * rev D - one vszh5_writer everywhere: master 0.0.33 (master
     0.0.32 of the RFI Evaluator + VeuszAppender.rename()) in the monitor and the
     admin module; monitor 1.9.2, admin 0.6.1. The AB-only "0.0.20" of rev C is
     withdrawn (number collision). docs/plans/vszh5_writer_version_check_2026-12-07.md.
@@ -39,4 +47,5 @@ Tests    : Python 3.7.12 - admin 56 tests (GUI help coverage included); monitor 
            every suite PASS incl. legend_names, live plots with Qt, GUI soak 60 s; monitor suites (appender, offline,
            memory, file locks, exporter, grafana, ip separation, live plots
            without Qt, memory windows, headless soak); Python 3.13 admin 56.
+Docs    : Markdown for Obsidian (LaTeX equations); PDFs via pandoc + LuaLaTeX.
 SHA256SUMS.txt regenerated for every file in this folder.

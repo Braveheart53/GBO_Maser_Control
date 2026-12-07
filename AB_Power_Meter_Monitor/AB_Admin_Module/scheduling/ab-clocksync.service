@@ -1,11 +1,14 @@
 # =============================================================================
-#  ab-clocksync.service - AB Power Meter Admin 0.3.0 clock sync (oneshot)
-#  W. W. Wallace, NRAO/GBO, 2026-12-04.  Started by ab-clocksync.timer.
+#  ab-clocksync.service - AB Power Meter Admin clock sync (oneshot)
+#  Version 0.6.1 (2026-12-07; first 0.3.0 2026-12-04), W. W. Wallace, NRAO/GBO.
+#  Started by ab-clocksync.timer.  0.6.1: explicit meter list (.54 not yet) and a
+#  fixed AB_ADMIN_HOME so per-meter settings (trim, clock_sync) are found.
 #
 #  The host must follow NTP (chronyc tracking).  The unit password lives in
 #  /etc/ab_admin/clocksync.env (root:abmeter, mode 0640):
 #        AB_ADMIN_PASSWORD=****
-#  Install:  cp ab-clocksync.* /etc/systemd/system/ && systemctl daemon-reload
+#  Install:  install -d -o abmeter -g abmeter -m 0750 /var/lib/ab_admin
+#            cp ab-clocksync.* /etc/systemd/system/ && systemctl daemon-reload
 #            systemctl enable --now ab-clocksync.timer
 #  Logs:     journalctl -u ab-clocksync ; ~abmeter/.ab_admin/clocksync.jsonl
 # =============================================================================
@@ -18,5 +21,6 @@ After=network-online.target time-sync.target
 Type=oneshot
 User=abmeter
 EnvironmentFile=/etc/ab_admin/clocksync.env
+Environment=AB_ADMIN_HOME=/var/lib/ab_admin
 WorkingDirectory=/opt/ab_power_meter/AB_Admin_Module
-ExecStart=/opt/ab_power_meter/env/bin/python ab_admin_cli.py --tier 1 clocksync --ips site --threshold 2 --clock local --execute --unattended
+ExecStart=/opt/ab_power_meter/env/bin/python ab_admin_cli.py --tier 1 clocksync --ips 10.16.130.51 --threshold 2 --clock local --execute --unattended

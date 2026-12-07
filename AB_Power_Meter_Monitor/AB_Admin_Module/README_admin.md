@@ -1,69 +1,46 @@
 ---
-title: AB Power Meter Admin - direct data-table access to the Powermonitor II meters
-version: 0.3.0
-date: 2026-12-03
+doc_title: AB Power Meter Admin - direct data-table access to the Powermonitor II meters
+version: 0.6.1
+date: 2026-12-07
 author: William W. Wallace, NRAO/GBO
 ---
 
 # AB Power Meter Admin 0.6.1
 
-A **separate, higher-access companion** of the AB Power Meter Monitor.  The
-monitor keeps reading the meters' web pages and is **not changed**; this tool
-talks to the meters' **data tables** directly - the same tables RSLinx, RSPower
-and PLC message instructions use - so it can read everything the card exposes
-(harmonics, logs, diagnostics, configuration) and, with explicit permission,
-**change settings and run commands** [1].
+**What it is.** The **separate, higher-access companion** of the AB Power Meter Monitor.
 
-> **Status: internal draft, used on the real meters.**  Every function is
-> tested against the bundled CSP emulator on Python 3.7 and 3.13.  On
-> 2026-12-04/06 the read-only tools, the clock set (.51) and type-0 waveform
-> captures (.51, .54) worked on the real meters (FRN 304 / 306, card FRN 202).
+- The monitor only *reads* the meters: read-only CSP data tables, or the web pages.
+- This tool talks to the same **data tables** as RSLinx, RSPower and PLC messages [1]. It can:
+  - read everything the card exposes: harmonics, logs, diagnostics, configuration, waveforms;
+  - with explicit permission, **set the clock, run commands and change settings**.
+- Every write is tiered, confirmed, backed up and audited.
 
-## What changed in 0.6.1 (2026-12-07)
+> **Status (2026-12-07): in use on the real meters**, .51 GBT and .54 Main Site Feeder (FRN 304 / 306, card FRN 202).
+>
+> - Tested against the bundled CSP emulator on Python 3.7 and 3.13 (56 tests).
+> - The site cards number elements from 1 (element base 0). The tool measures this and checks it before every write.
 
-* `vszh5_writer.py` 0.0.32 is replaced by **master 0.0.33**, which adds
-  `VeuszAppender.rename()` and changes nothing else.
-* The monitor now ships the same file, so one writer version is used across
-  the AB tools.
-* Waveform recordings are identical.
+## Quick start (5 minutes, read only)
+```
+mamba env create -f environment-admin.yml && mamba activate ab_admin     # 3.7 host: environment-admin-py37.yml
+python ab_admin_cli.py probe --ip 10.16.130.51        # ports, session, element base (saved), identity
+python ab_admin_cli.py inventory --ips 10.16.130.51,10.16.130.54
+python ab_admin_cli.py clocksync --ips 10.16.130.51,10.16.130.54     # dry run
+python ab_admin_gui.py                                 # GUI; hover anything for help (Shift+F1: What's This)
+python tests/run_admin_tests.py                        # offline self-test
+```
 
-## What changed in 0.6.0 (2026-12-07)
+- Nothing is written unless you pass `--tier N --execute` (CLI) or raise the access level (GUI), **and** confirm.
+- Site procedures: [`../docs/AB_Operator_Runbook.md`](../docs/AB_Operator_Runbook.md).
 
-**Pop-up help everywhere in the GUI.**
-* Every control, label, tab, menu entry, combo entry, column header and table
-  cell shows a tool tip. The tip says what the item is, what it is for and how
-  to use it.
-* **Help > What's This?** (Shift+F1), followed by a click on any control, shows
-  the same text.
-* In the Tables tab, each Value cell gives the decoded value, its encoding and
-  the manual note.
-* Cells you cannot edit say why (read only, command table, or a higher access
-  level needed).
-* The texts are kept in `ab_admin/gui_help.py`.
-
-## What changed in 0.4.0 and 0.5.0 (2026-12-07)
-
-**Root cause of the "wrong password" rejections.**  The site 1403-NENET cards
-count data-table offsets from 1 (offset *p* returns manual element *p*; offset 0
-is clamped to element 1).  Whole-table reads therefore worked with either
-element base, but the N30 write-status read (elements 36-37) returned elements
-35-36 with base 1: the General Purpose Status bits (0x0002 "snapshot buffer
-full", 0x0003 when a capture is ready) and the block id.  Every write was then
-reported as rejected although most of them had worked.  The password was never
-wrong.
-
-| Area | Change |
+## Documentation map
+| Document | For |
 |---|---|
-| Element base | Default = the value **measured** for the meter (registry), else 0. `probe` measures it with a 2-element read at N30 offset 5. **Every write re-checks it** first; a wrong configured base is corrected, an undecidable one refuses the write. |
-| Write status | N30 words read before and after the write; the block id is named (size 22 = N13, 9 = N22). |
-| Passwords | Option: one password per meter (GUI tick box "Different password per meter", CLI `--per-meter-passwords`, variables `AB_ADMIN_PASSWORD_10_16_130_51`). Default: one password for all. Never stored. |
-| Waveform | Sample rate **measured** (type 0 on site: 2592 points, 184.9 points per line cycle, about 11.09 kHz, 14 cycles); RMS of every channel checked against F14 read before and after; meter stamp kept as read, with the F14 clock as fallback (.51's N29 stamp reads invalid); release only after an accepted trigger. Dataset names follow the legend: `c001_GBT_V1_V`, `c001_GBT_I1_A`, `c001_GBT_V1_counts`, `c001_GBT_t_s`. |
-| Time axis (0.5.0) | View > Waveform time axis (GUI) or `wave --time-axis {capture, local, utc}`: capture = seconds from the first sample; local = date/time with UTC offset (2026-12-06T20:04:00.123-05:00 in the page label); UTC. All three are stored (`_t_s`, `_t_local`, `_t_utc`); `wave-axis FILE AXIS` re-draws an existing recording. The absolute time is the PC (NTP) time of the trigger write minus the pretrigger cycles. |
-| GUI Waveform tab | Uses the tick boxes **at capture time** (0.3.x used the list of the last "Read settings"); ticks remembered; settings re-read per capture; names in labels and legends. |
-| Clock sync | `meter-settings --ips 10.16.130.54 --clock-sync off` excludes a meter; per-meter `--clock-trim` (s) added to the written time; each set reports a suggested trim (.51 sat 1.1-1.6 s behind after the first set). |
-| Logs / harmonics | Min/Max selection clamped to parameter 84 (80 + 10 records was rejected); `harmonics V1` (CLI) / "Select channel + read F23-F28" (GUI). |
-| GUI | Draggable column widths; "partial" explained in a tool tip (a web source failed, usually the slow index page with the MAC; the MAC then comes from the registry); Qt.py multimedia warnings hidden. |
-| Inventory | Index page retried with 12 s and 20 s timeouts. |
+| [`../docs/AB_Operator_Runbook.md`](../docs/AB_Operator_Runbook.md) | Step-by-step site procedures, rollback, escalation |
+| [`../docs/AB_Architecture.md`](../docs/AB_Architecture.md) | Protocol facts, write path, safety tiers, clock sync and waveform maths, decisions |
+| [`../docs/AB_Onboarding_Software_Team.md`](../docs/AB_Onboarding_Software_Team.md) | Environments, tests, house rules, development tasks |
+| [`CHANGELOG_admin.md`](CHANGELOG_admin.md) | Every "What changed" section and the version table |
+| `docs/plans/` | Plans, handoffs, next steps, wiring guide, writer version check |
 
 ![Tables tab, light theme (emulated meter)](docs/gui_light_tables.png)
 
@@ -75,18 +52,24 @@ wrong.
 | `ab_admin/transport_csp.py` | CSPv4 "AB Ethernet" session on TCP 2222 [4][5][6] |
 | `ab_admin/codec.py` | value encodings: mantissa/exponent, energy counters, time stamps, bit fields |
 | `ab_admin/schema_pm2.py` | all 23 data files of Pub. 1403-IN005A App. B (693 fields) with safety tiers |
-| `ab_admin/client.py` | `MeterAdminClient`: read, decode, plan, execute, verify, restore |
-| `ab_admin/safety.py` | tiers, password handling, backups, audit log, writer lock |
-| `ab_admin/commands.py` | 22 named N13 commands, N22 log selection, log reading |
-| `ab_admin/compare.py` | element-numbering check; cross-check against the monitor's web parser |
-| `ab_admin_cli.py` | command line |
-| `ab_admin_gui.py` | Qt GUI (Qt.py -> PySide6), light/dark theme |
-| `tests/ab_csp_emulator.py` | offline Powermonitor II emulator (CSP + web pages) |
-| `tests/run_admin_tests.py` | 31 offline tests |
-| `environment-admin.yml`, `environment-admin-py38.yml`, `requirements-admin.txt` | environments |
+| `ab_admin/client.py` | `MeterAdminClient`: read, decode, plan, execute, verify, restore; element-base check |
+| `ab_admin/safety.py` | tiers, passwords (one or per meter), backups, audit log, writer lock |
+| `ab_admin/registry.py` | per-meter settings in `meters.json`: element base, clock sync on/off, clock trim, name |
+| `ab_admin/commands.py` | named N13 commands, N22 log selection, log reading, harmonics |
+| `ab_admin/batch.py` | multi-meter write sessions: snapshot, web compare, one confirmation, restore / undo |
+| `ab_admin/diag.py` | read-only inventory, offsets, websnap, bench, wiring check |
+| `ab_admin/clocksync.py` | clock setting from an NTP-synchronised PC |
+| `ab_admin/waveform.py` | oscillograph capture, live plot data, `.vszh5` recording with three time axes |
+| `ab_admin/compare.py` | cross-check against the monitor's web parser |
+| `ab_admin/gui_help.py` | pop-up help texts of the GUI |
+| `ab_admin_cli.py` / `ab_admin_gui.py` | command line / Qt GUI (Qt.py -> PySide6), light/dark theme |
+| `vszh5_writer.py` | master Veusz writer 0.0.33 (same file as the monitor's) |
+| `scheduling/` | Task Scheduler and systemd templates for the daily clock sync (0.6.1: .51 only, shared state folder) |
+| `tests/ab_csp_emulator.py` | offline Powermonitor II emulator (CSP + web pages, real-card element numbering) |
+| `tests/run_admin_tests.py` | 56 offline tests (CSP emulator + offscreen GUI) |
+| `environment-admin*.yml`, `requirements-admin.txt` | environments (3.12, 3.8, 3.7) |
 
-Keep the folder next to `AB_Power_Meter_Monitor_1.7.0` (as on bracca); `compare`
-then finds the monitor by itself.
+Keep the folder next to the monitor, as in the bundle. `compare` then finds the monitor by itself.
 
 ## 2. Install (mamba)
 
@@ -111,7 +94,7 @@ It checks, **without writing anything**:
 
 1. TCP ports 2222 (CSP), 44818 (EtherNet/IP), 80 (web);
 2. the CSP session (register) and a PCCC echo; LSAP control byte 0x05, then 0x00;
-3. the **element numbering** (Section 6) by scoring F14 anchors;
+3. the **element numbering** (Section 6). Since 0.4.0 it is *measured*: N30 is read whole, then 2 elements at offset 5. The result is saved per meter;
 4. the identity from N30: bulletin 1403, master-module and card firmware (FRN),
    options (high/low voltage, 1 A / 5 A), device id, last block-write status.
 
@@ -255,7 +238,12 @@ python ab_admin_cli.py --tier 1 clocksync --ips site --execute --unattended   # 
 | `dump --out meter50.json` | every readable table to JSON |
 | `watch F15 --every 5` | repeated reads, one line each (no history kept in RAM) |
 | `meters` | F14 + N30 of all five site meters **in parallel** (one thread per meter) |
-| `compare` | direct reads vs. the monitor's web pages (unchanged monitor parser) |
+| `compare` | direct reads vs. the monitor's web pages (the monitor's own parser) |
+| `inventory`, `wiring`, `offsets`, `websnap`, `bench` | read-only diagnostics (section 3A) |
+| `clocksync`, `meter-settings` | clock check / sync and per-meter settings (section 3D) |
+| `wave`, `wave-axis` | oscillograph capture and time-axis re-draw (section 3C) |
+| `harmonics V1` | select the harmonic channel (tier 1) and read F23-F28 |
+| `snapshot`, `sessions`, `restore --session / --undo-last` | multi-meter sessions (section 3B) |
 | `backup N11 N12 N31` | save tables to JSON (no write) |
 | `set N11 demand_period_length=15` | plan a configuration change - **dry run** |
 | `cmd set_time` / `cmd harmonic_channel "L2 Voltage"` | plan a command - **dry run** |
@@ -283,8 +271,9 @@ Theme*).  Left: meter (the five site meters are in the list), connection
 options, **access tier** (opens read only; *T3* is greyed out unless
 `AB_ADMIN_ALLOW_CRITICAL=1` was set before starting).  Tabs: Tables (read,
 auto-refresh, edit *New value*, *Plan changes*), Commands, Logs, Diagnostics
-(probe), Audit.  All meter traffic runs in a background thread; only one
-operation runs at a time.
+(probe), Audit, plus Meters (inventory, clock check / sync) and Waveform (tick boxes, live plot, schedule; View > Waveform time axis).  All meter traffic runs in a background thread; only one operation runs at a time.
+
+**Pop-up help (0.6.0).** Every control, column header and cell explains itself on hover. Help > What's This? (Shift+F1) then a click shows the same text. Column widths can be dragged.  **Different password per meter** (tick box in Access) asks one password per meter.
 
 ![Admin mode T2: only T2 fields are editable](docs/gui_dark_admin_edit.png)
 
@@ -308,11 +297,13 @@ by 0.1 s [6].
 fields (CMD 0x0F, FNC 0xA2 / 0xAA) [2][3]; N files are 16-bit integers, F files
 IEEE-754 singles, both little endian.
 
-**Element numbering.** The manual numbers elements from 1; PCCC from 0.  By
-default manual element $n$ is read at PCCC element $n-1$ (`--element-base 1`).
-The probe reads F14 elements 1-28 under both hypotheses and scores the
-anchors (year in element 1, mains frequency in element 26, phase rotation
-0/1/2 in element 27).
+**Element numbering.** The manual numbers elements from 1.
+
+- On the site cards, PCCC offset $p$ returns manual element $p$, and offset 0 is clamped to element 1. The **element base is therefore 0** (measured 2026-12-04).
+- With base 1, partial reads are one element early. This caused the false "wrong password" reports of 0.3.x: the N30 status read returned the General Purpose Status bits.
+- The probe measures the base and saves it in `meters.json`.
+- Every write re-checks it (`ensure_element_base`), and an undecidable result refuses the write.
+- `--element-base` overrides the setting, but the write check still applies.
 
 **Encodings** (Tables B.2, B.10, B.14, B.29):
 
@@ -355,16 +346,14 @@ password (the meter reads it back as -1).
 ## 8. Tests
 
 ```
-python tests/run_admin_tests.py          # 31 tests, ~12 s, no meter needed
+python tests/run_admin_tests.py          # 56 tests, ~45 s, no meter needed
 python tests/ab_csp_emulator.py --port 22222 --http-port 28080   # manual play
 python ab_admin_cli.py --ip 127.0.0.1 --port 22222 probe
 ```
 
-Verified 2026-12-03: Python 3.12 (PySide6 6.12.1) and 3.8.20 (PySide6
-6.6.3.1), Qt.py 2.0.7: 31/31 pass on both, including the offscreen GUI test
-and the web compare against the unchanged `ab_power_meter_monitor.py` 1.7.0.
+Verified 2026-12-07: Python 3.7.12 (PySide6 6.4.0, Qt.py 2.0.3) and 3.13: 56/56 pass on both, including the offscreen GUI test (with a check that every control has pop-up help). Earlier: 3.12 and 3.8.20.
 
-## 9. Known limits (0.5.0)
+## 9. Known limits (0.6.1)
 
 * Waveform voltage RMS was about 2 % below F14 in the first captures; the
   RMS check printed by every new capture will tell whether the Table B.29
@@ -388,17 +377,4 @@ and the web compare against the unchanged `ab_power_meter_monitor.py` 1.7.0.
 | [8] | Rockwell Automation, *Bulletin 1403 Powermonitor II Instruction Sheet*, Pub. 1403-IN001A-US-P, Table 4.5, Fig. 4.3. Local: `PowerMeter_Manuals/abb_1403-in001_-en-p.pdf` |
 | [9] | *IEEE Standard Definitions for the Measurement of Electric Power Quantities Under Sinusoidal, Nonsinusoidal, Balanced, or Unbalanced Conditions*, IEEE Std 1459-2010, doi: 10.1109/IEEESTD.2010.5439063. |
 
-## Revision history
-
-| Version | Date | Change |
-|---|---|---|
-| 0.0.1 | 2026-12-03 | First internal draft: package, CLI, GUI, emulator, 31 offline tests (Python 3.8 and 3.12). |
-| 0.6.1 | 2026-12-07 | Master `vszh5_writer.py` 0.0.33 (rename added; additions only). |
-| 0.6.0 | 2026-12-07 | Pop-up help (tool tips + What's This) on every GUI control, column and cell; `gui_help.py`; coverage test. |
-| 0.5.0 | 2026-12-07 | Waveform time axis (capture / local ISO 8601 / UTC) in the GUI View menu and `wave --time-axis`, `wave-axis`; date datasets per capture; 56 tests. |
-| 0.4.0 | 2026-12-07 | Real-meter fixes: measured element base checked before every write (false "wrong password" cause), registry, per-meter passwords, waveform fs measured + RMS check + legend names, clock trim / exclusion, Min/Max clamp, harmonics, draggable columns. |
-| 0.3.0 | 2026-12-04 | `clocksync` (CLI, GUI Meters tab, `scheduling/` templates for Task Scheduler and systemd): read-only measurement, set only meters beyond the threshold, 1/100 s target instant, verify, `--unattended`; 4 tests (50 total). |
-| 0.2.0 | 2026-12-04 | Waveform recorder (`waveform.py`, CLI `wave`, GUI Waveform tab with live pyqtgraph, `.vszh5` sessions); emulator oscillograph model; 46 tests pass on Python 3.7.12 and 3.13. |
-| 0.1.0 | 2026-12-04 | Multi-meter write sessions (`batch.py`): snapshot, web compare first, one confirmation, password once, `set_time` burst `--clock local|utc`, `restore --session/--undo-last`, `snapshot`, `sessions`; `wiring` check; GUI Meters tab; default reply size 236 B. |
-| 0.0.3 | 2026-12-03 | First real-meter run: MAC from the index page, ratios from web floats, skew in d/h/min, `offsets` element map and votes, reply-size test up to 252 B. |
-| 0.0.2 | 2026-12-03 | Phase 0: read-only `inventory` / `offsets` / `websnap` / `bench`; base-tie flag; monitor path search; default `--max-bytes 236`; `environment-admin-py37.yml`; 37 tests pass on Python 3.7.12 (PySide6 6.4.0) and 3.13; vszh5_writer 0.0.33 included. |
+Full change history: [`CHANGELOG_admin.md`](CHANGELOG_admin.md).
