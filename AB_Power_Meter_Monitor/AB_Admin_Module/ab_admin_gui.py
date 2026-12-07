@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Admin - GUI
  Filename       : ab_admin_gui.py
- Version        : 0.6.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.7.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -78,6 +78,11 @@ REVISION HISTORY
 0.6.0  2026-12-07  Pop-up help everywhere: every control, label, tab, menu entry, combo
                    entry, column header and table cell has a tool tip / What's This text
                    (what it is, what it is for, how to use it); Help > What's This (Shift+F1).
+0.7.0  2026-12-07  Waveform tab (real-meter feedback 2026-12-07): local / UTC time axes label
+                   every major tick with the whole ISO-8601 instant
+                   (2026-12-06T20:04:03.870-05:00; ab_admin/iso_axis.py) instead of
+                   pyqtgraph's shortened "03.870"; 'Read settings' ticks exactly the
+                   channels the ticked meters record (e.g. V3 + I3) and unticks the rest.
 ===============================================================================
 """
 
@@ -146,12 +151,12 @@ QAction = getattr(QtGui, "QAction", None) or getattr(QtWidgets, "QAction")   # Q
 Signal = getattr(QtCore, "Signal", None) or getattr(QtCore, "pyqtSignal")
 
 from ab_admin import __version__ as PKG_VERSION  # noqa: E402
-from ab_admin import clocksync, commands, compare, diag, gui_help, registry, safety, waveform  # noqa: E402
+from ab_admin import clocksync, commands, compare, diag, gui_help, iso_axis, registry, safety, waveform  # noqa: E402
 from ab_admin.client import MeterAdminClient, TableReading, block_name  # noqa: E402
 from ab_admin.schema_pm2 import HARMONIC_CHANNEL, TABLES, TIER_NAMES, MINMAX_PARAMETERS, get_table  # noqa: E402
 from ab_admin.transport_csp import probe_ports  # noqa: E402
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 logger = logging.getLogger("ABAdmin.gui")
 
@@ -382,9 +387,10 @@ class AdminWindow(QtWidgets.QMainWindow):
             act.setChecked(key == saved)
             act.setToolTip({"capture": "x = seconds from the first sample of each capture (0 ... 0.23 s for type 0).",
                             "local": "x = this PC's local date and time of every sample (NTP-disciplined PC "
-                                     "clock at the trigger, minus the pretrigger cycles), e.g. "
-                                     "2026-12-06T20:04:00.123-05:00.",
-                            "utc": "x = UTC date and time of every sample (same source as local time)."}[key])
+                                     "clock at the trigger, minus the pretrigger cycles). Every major "
+                                     "tick shows the whole instant, e.g. 2026-12-06T20:04:00.123-05:00.",
+                            "utc": "x = UTC date and time of every sample (same source as local time); "
+                                   "ticks e.g. 2026-12-07T01:04:00.123+00:00."}[key])
             act.triggered.connect(lambda _checked=False, k=key: self._set_time_axis(k))
             self._axis_group.addAction(act)
             axis_menu.addAction(act)
@@ -861,8 +867,13 @@ class AdminWindow(QtWidgets.QMainWindow):
             self.wave_out.setText(path)
 
     def _wave_settings(self) -> None:
+        """Read the oscillograph settings (read only) and tick what the meters record.
+
+        0.7.0: the channel tick boxes are set to the quantities the ticked meters
+        actually record (e.g. type 0 with Ch-A = V3, Ch-B = I3 ticks V3 and I3);
+        the others are unticked.  Nothing is written to a meter.
+        """
         ips = self._wave_ips()
-        names = [n for n, box in self.wave_chan_boxes.items() if box.isChecked()]
 
         def work() -> Dict[str, Any]:
             out = {}
@@ -870,13 +881,20 @@ class AdminWindow(QtWidgets.QMainWindow):
                 try:
                     with self._wave_factory(ip) as meter:
                         st = waveform.osc_settings(meter)
-                    out[ip] = {"settings": st, "channels": waveform.resolve_channels(names, st)}
+                    out[ip] = {"settings": st, "channels": sorted(st["channels"])}
                 except Exception as exc:                           # noqa: BLE001
                     out[ip] = {"error": str(exc)}
             return out
 
         def done(info: Dict[str, Any]) -> None:
             self._wave_info = info
+            recorded = set()
+            for i in info.values():
+                for quantity in i.get("settings", {}).get("channels", {}).values():
+                    recorded.add(str(quantity).split("#")[0])
+            if recorded:
+                for name, box in self.wave_chan_boxes.items():
+                    box.setChecked(name in recorded)
             lines = []
             for ip, i in info.items():
                 if "error" in i:
@@ -886,6 +904,9 @@ class AdminWindow(QtWidgets.QMainWindow):
                     lines.append("{0}: type {1} ({2}), fs {3}{4}, capture: {5}".format(
                         ip, st["oscillograph_type"], st["type_text"], waveform.fs_text(st), "",
                         ", ".join("{0}={1}".format(waveform.CHANNELS[c], st["channels"][c]) for c in i["channels"])))
+            if recorded:
+                lines.append("Channel ticks set to what the meters record: {0}".format(
+                    ", ".join(n for n in self.WAVE_CHANNELS if n in recorded)))
             self.wave_status.setText("\n".join(lines) or "No meter selected.")
 
         self._run(work, done, "Oscillograph settings")
@@ -1004,14 +1025,20 @@ class AdminWindow(QtWidgets.QMainWindow):
             return
         pg = self._pg
         for plot in (self.wave_pv, self.wave_pa):
+            try:                                   # room for half of the last ISO label
+                plot.layout.setContentsMargins(1, 1, 1 if self.time_axis == "capture" else 120, 1)
+            except Exception:                      # noqa: BLE001 - cosmetic only
+                pass
             if self.time_axis == "capture":
                 axis = pg.AxisItem(orientation="bottom")
                 plot.setAxisItems({"bottom": axis})
                 plot.setLabel("bottom", "Time from the first sample", units="s")
             else:
-                axis = pg.DateAxisItem(orientation="bottom", utcOffset=0 if self.time_axis == "utc" else None)
+                # 0.7.0: every major tick shows the whole ISO-8601 instant
+                # (pyqtgraph's DateAxisItem showed only "03.870" on a 0.23 s capture).
+                axis = iso_axis.make_axis(pg, "utc" if self.time_axis == "utc" else "local")
                 plot.setAxisItems({"bottom": axis})
-                plot.setLabel("bottom", "UTC" if self.time_axis == "utc" else "Local time")
+                plot.setLabel("bottom", iso_axis.label_for(self.time_axis))
 
     def _wave_x(self, n: int, fs: float, t0: Optional[float]) -> Any:
         """x values of n samples for the chosen time axis."""

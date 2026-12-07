@@ -2,7 +2,7 @@
 doc_title: AB Power Meter software - onboarding guide for the software team
 version: 0.0.1
 date: 2026-12-07
-applies_to: monitor 1.9.2, AB Admin 0.6.1, vszh5_writer 0.0.33
+applies_to: monitor 1.9.2, AB Admin 0.7.0, exporter 0.3.0, Grafana builder 0.1.0, vszh5_writer 0.0.33
 author: William W. Wallace, NRAO/GBO
 ---
 
@@ -37,7 +37,7 @@ The admin core and CLI need only the standard library. The GUI and the waveform 
 ### 1.2 Run every test (no meter needed)
 
 ```
-python AB_Admin_Module/tests/run_admin_tests.py     # 56 tests, CSP emulator + offscreen GUI
+python AB_Admin_Module/tests/run_admin_tests.py     # 59 tests, CSP emulator + offscreen GUI
 python tests/run_all_tests.py --quick               # monitor suites incl. 2-min headless soak
 QT_QPA_PLATFORM=offscreen python tests/run_all_tests.py --only live_plots,gui_soak   # Linux, no display
 ```
@@ -110,10 +110,10 @@ The folder keeps the GitHub name `AB_Power_Meter_Monitor_1.7.0`, so a bundle ext
 ## 4. Common tasks
 
 ### 4.1 A new meter comes online (e.g. .52)
-1. It is already in `IP_LIST` (monitor) and `SITE_METERS` (admin `registry.py`). The name comes from `METER_NAMES` / `SITE_METERS`, the same Grafana names.
+1. It is already in `IP_LIST` (monitor) and `SITE_METERS` (admin `registry.py`). The name is defined twice, in `METER_NAMES` (monitor: tabs, `.vszh5`, exporter `ab_meter_info`, Grafana rows) and `SITE_METERS` (admin). Keep them equal: the admin test `TestNamesMatchMonitor` fails otherwise.
 2. Run `probe` on it. This stores the element base.
 3. Run `inventory`, which stores the MAC, ratios and firmware.
-4. Rebuild the Grafana dashboard (`monitoring/README_monitoring.md`).
+4. Ask the monitoring administrators to rebuild the Grafana dashboard (`monitoring/README_monitoring.md` section 3; the hand-off checklist is its section 0).
 5. Decide its clock-sync setting: `meter-settings --clock-sync on|off`.
 
 ### 4.2 A web/CSP mismatch in the shadow log

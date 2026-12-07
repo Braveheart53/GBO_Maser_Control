@@ -10,12 +10,12 @@
 ===============================================================================
  Title          : AB Power Meter Grafana Dashboard Builder
  Filename       : ab_grafana_dashboard.py
- Version        : 0.0.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.1.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
  Created        : 2026-10-27
- Modified       : 2026-10-27
+ Modified       : 2026-12-07
  Language       : Python 3.7.11+ and 3.12 (standard library only, except
                   --from-poll / --from-exporter, which use the exporter and
                   prometheus_client)
@@ -99,6 +99,10 @@ REFERENCES
 REVISION HISTORY
 ----------------
 0.0.1  2026-10-27  First internal draft (exporter 0.2.0, monitor 1.6.4).
+0.1.0  2026-12-07  Row titles default to the monitor's METER_NAMES - the same names as the
+                   admin tool and the monitor tabs ("Meter 10.16.130.51  GBT"); --names
+                   still overrides single meters.  The meters are the monitor's IP_LIST
+                   (.50 - .54), the same list as the admin tool's SITE_METERS.
 ===============================================================================
 """
 
@@ -119,7 +123,7 @@ import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
 from typing import Any, Dict, List, Optional, Tuple  # noqa: E402
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
 
 # %% ===========================================================================
 #    SETTINGS
@@ -467,7 +471,7 @@ def build_dashboard(inv: Inventory, layout: str = "per-ip", names: Optional[Dict
         panels.extend(body)
     else:
         for ip in sorted(inv, key=_ip_key):
-            label = "{0} ({1})".format(names[ip], ip) if ip in names else ip
+            label = "{0}  {1}".format(ip, names[ip]) if ip in names else ip      # 0.1.0: as the admin tool
             panels.append(row_panel(pid, "Meter " + label, y)); pid += 1; y += 1
             body, pid, y = _meter_panels(pid, y, names.get(ip, ip), "ip=" + json.dumps(ip), inv[ip],
                                          unitless)
@@ -542,6 +546,15 @@ def upload(dashboard: Dict[str, Any], grafana_url: str, token: str,
 # %% ===========================================================================
 #    COMMAND LINE
 # =============================================================================
+def default_names() -> Dict[str, str]:
+    """0.1.0: the monitor's METER_NAMES (same names as the admin tool); {} if unavailable."""
+    try:
+        import ab_power_meter_monitor as abm
+        return dict(getattr(abm, "METER_NAMES", {}))
+    except Exception:                                   # noqa: BLE001 - names are cosmetic
+        return {}
+
+
 def _parse_names(text: str) -> Dict[str, str]:
     """"ip=Name,ip2=Name 2" -> {ip: name}."""
     names: Dict[str, str] = {}
@@ -604,7 +617,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not inv:
         sys.stderr.write("ERROR: no meter data found - nothing to build.\n")
         return 1
-    dash = build_dashboard(inv, layout=args.layout, names=_parse_names(args.names), title=args.title,
+    names = default_names()
+    names.update(_parse_names(args.names))                  # --names overrides single meters
+    dash = build_dashboard(inv, layout=args.layout, names=names, title=args.title,
                            uid=args.uid, job=args.job, datasource_uid=args.datasource_uid,
                            refresh=args.refresh, time_from=args.time_from, interval_s=args.interval,
                            stale_s=args.stale_after,

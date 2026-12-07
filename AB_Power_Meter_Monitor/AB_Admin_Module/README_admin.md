@@ -1,11 +1,11 @@
 ---
 doc_title: AB Power Meter Admin - direct data-table access to the Powermonitor II meters
-version: 0.6.1
+version: 0.7.0
 date: 2026-12-07
 author: William W. Wallace, NRAO/GBO
 ---
 
-# AB Power Meter Admin 0.6.1
+# AB Power Meter Admin 0.7.0
 
 **What it is.** The **separate, higher-access companion** of the AB Power Meter Monitor.
 
@@ -17,7 +17,7 @@ author: William W. Wallace, NRAO/GBO
 
 > **Status (2026-12-07): in use on the real meters**, .51 GBT and .54 Main Site Feeder (FRN 304 / 306, card FRN 202).
 >
-> - Tested against the bundled CSP emulator on Python 3.7 and 3.13 (56 tests).
+> - Tested against the bundled CSP emulator on Python 3.7 and 3.13 (59 tests).
 > - The site cards number elements from 1 (element base 0). The tool measures this and checks it before every write.
 
 ## Quick start (5 minutes, read only)
@@ -60,13 +60,14 @@ python tests/run_admin_tests.py                        # offline self-test
 | `ab_admin/diag.py` | read-only inventory, offsets, websnap, bench, wiring check |
 | `ab_admin/clocksync.py` | clock setting from an NTP-synchronised PC |
 | `ab_admin/waveform.py` | oscillograph capture, live plot data, `.vszh5` recording with three time axes |
+| `ab_admin/iso_axis.py` | whole ISO-8601 instant on every major tick of the local / UTC time axes (GUI and Veusz) |
 | `ab_admin/compare.py` | cross-check against the monitor's web parser |
 | `ab_admin/gui_help.py` | pop-up help texts of the GUI |
 | `ab_admin_cli.py` / `ab_admin_gui.py` | command line / Qt GUI (Qt.py -> PySide6), light/dark theme |
 | `vszh5_writer.py` | master Veusz writer 0.0.33 (same file as the monitor's) |
 | `scheduling/` | Task Scheduler and systemd templates for the daily clock sync (0.6.1: .51 only, shared state folder) |
 | `tests/ab_csp_emulator.py` | offline Powermonitor II emulator (CSP + web pages, real-card element numbering) |
-| `tests/run_admin_tests.py` | 56 offline tests (CSP emulator + offscreen GUI) |
+| `tests/run_admin_tests.py` | 59 offline tests (CSP emulator + offscreen GUI) |
 | `environment-admin*.yml`, `requirements-admin.txt` | environments (3.12, 3.8, 3.7) |
 
 Keep the folder next to the monitor, as in the bundle. `compare` then finds the monitor by itself.
@@ -346,14 +347,14 @@ password (the meter reads it back as -1).
 ## 8. Tests
 
 ```
-python tests/run_admin_tests.py          # 56 tests, ~45 s, no meter needed
+python tests/run_admin_tests.py          # 59 tests, ~45 s, no meter needed
 python tests/ab_csp_emulator.py --port 22222 --http-port 28080   # manual play
 python ab_admin_cli.py --ip 127.0.0.1 --port 22222 probe
 ```
 
-Verified 2026-12-07: Python 3.7.12 (PySide6 6.4.0, Qt.py 2.0.3) and 3.13: 56/56 pass on both, including the offscreen GUI test (with a check that every control has pop-up help). Earlier: 3.12 and 3.8.20.
+Verified 2026-12-07: Python 3.7.12 (PySide6 6.4.0, Qt.py 2.0.3) and 3.13: 59/59 pass on both, including the offscreen GUI test (with a check that every control has pop-up help). Earlier: 3.12 and 3.8.20.
 
-## 9. Known limits (0.6.1)
+## 9. Known limits (0.7.0)
 
 * Waveform voltage RMS was about 2 % below F14 in the first captures; the
   RMS check printed by every new capture will tell whether the Table B.29

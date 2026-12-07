@@ -2,7 +2,7 @@
 doc_title: AB Power Meter software - operator runbook
 version: 0.0.1
 date: 2026-12-07
-applies_to: monitor 1.9.2, AB Admin 0.6.1, vszh5_writer 0.0.33
+applies_to: monitor 1.9.2, AB Admin 0.7.0, exporter 0.3.0, Grafana builder 0.1.0, vszh5_writer 0.0.33
 author: William W. Wallace, NRAO/GBO
 ---
 
@@ -53,7 +53,7 @@ How the pieces work is explained in `AB_Architecture.md`. Setup for developers i
 4. **Verify the archive:** every line of `SHA256SUMS.txt` must match. For example, in PowerShell: `Get-FileHash <file> -Algorithm SHA256`.
 5. **Run the offline self-tests:**
    ```
-   python AB_Admin_Module\tests\run_admin_tests.py        # expect: OK (56 tests)
+   python AB_Admin_Module\tests\run_admin_tests.py        # expect: OK (59 tests)
    python tests\run_all_tests.py --quick                  # expect: every suite PASS
    ```
 6. **Rollback:** go back to the previous bundle copy and its environment. Admin state in `.ab_admin` is compatible both ways.
@@ -131,7 +131,7 @@ python ab_admin_cli.py wave-axis w.vszh5 utc       # or capture | local
 
 **GUI (Waveform tab):**
 
-1. Tick the meters and channels. The ticks are remembered.
+1. Tick the meters, then press **Read settings**: the channel ticks are set to what those meters record (N11 1.28 / 1.29). The ticks are remembered.
 2. Choose **View > Waveform time axis**.
 3. Press **Capture now** or **Start schedule**.
 
@@ -202,14 +202,33 @@ The monitor defaults to the CSP source when `ab_meter_reader/` is present.
 
 ---
 
-## 8. Prometheus and Grafana check
+## 8. Prometheus and Grafana
 
+The Prometheus and Grafana servers are run by the monitoring host administrators.
+Give them the bundle and `monitoring/README_monitoring.md`. Its **section 0** is the
+hand-off checklist: exporter host, network (TCP 80, and 2222 for CSP, to the meters;
+TCP 9184 from Prometheus), `AB_DATA_SOURCE`, the Prometheus job, the Grafana data
+source and the dashboard build.
+
+**Upgrade to exporter 0.3.0 (administrator):**
+1. Install the bundle on the exporter host and restart `ab-exporter` (Windows: `ab_exporter_continuous.bat`). The templates keep `AB_DATA_SOURCE=web`.
+2. Rebuild the dashboard with named rows and import it:
+   ```
+   python ab_grafana_dashboard.py --ips 10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54 --out ab_power_meters.json
+   ```
+3. Rollback: the previous exporter and dashboard JSON. Metric names and labels did not change.
+
+**Check (anyone who can reach the exporter host):**
 ```
-curl -s http://<exporter-host>:9184/metrics | grep -E "ab_meter_up|ab_meter_poll_duration"
+curl -s http://<exporter-host>:9184/metrics | grep -E "ab_meter_up|ab_meter_info|ab_meter_build_info"
 ```
 
-- `ab_meter_up{ip=...} 1` should appear for every connected meter.
-- The Grafana rows follow the exporter's `--ips`. Rebuild the dashboard when new meters are connected; see `monitoring/README_monitoring.md`.
+- `ab_meter_up{ip=...} 1` for every connected meter (.51, .54); 0 for the others.
+- `ab_meter_info{ip="10.16.130.51",name="GBT"} 1`: the same names as the admin tool.
+- `ab_meter_build_info{version="0.3.0",...}`.
+- The Grafana rows read `Meter 10.16.130.51  GBT`. Rebuild the dashboard when a new meter is connected.
+
+**After the shadow review (section 7):** the administrator sets `AB_DATA_SOURCE=csp` for the exporter as well (`systemctl edit ab-exporter`), opens TCP 2222 from the exporter host to the meters, and restarts it.
 
 ---
 
@@ -224,6 +243,7 @@ curl -s http://<exporter-host>:9184/metrics | grep -E "ab_meter_up|ab_meter_poll
 | Waveform `capture #1 not ready within 5 s` | Trigger not accepted, or the meter busy | Release with `cmd clear_osc_hold_1` (section 4) and retry |
 | Waveform RMS ratio far from 1 | Load changed, or scaling | Send the file and the console (open item: voltage about 2 % low) |
 | Clock still off after sync | Meter applies the time late | Store the suggested trim (section 3) |
+| Min/Max rows show `invalid (2000-00-00 ...)` and 0 | Parameters 80-84 are L4 (neutral) current quantities; a meter without a neutral CT never records them | Read from parameter 1 (L1 current). Valid stamps there mean the log and clock are fine; invalid stamps everywhere after a power cut point to the RTC battery |
 | Monitor shadow `DIFFERENT` | Map error | Keep `web` or `shadow`; send `shadow_*.csv` |
 | `.vszh5` "open in another program" | Veusz has the file | Close Veusz; rows are written on the next poll |
 | GUI shows only pictures | pyqtgraph / Qt missing | See README Troubleshooting |

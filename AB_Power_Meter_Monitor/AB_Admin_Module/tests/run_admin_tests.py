@@ -224,11 +224,51 @@ class TestLogsAndHarmonics(EmulatorCase):
         changed = {c.key: c.new for c in plan.changes}
         self.assertEqual(changed["maximum_number_of_data_sets"], "5")
 
+    def test_minmax_reads_only_clamped_records(self) -> None:
+        """0.4.1: 80 + 10 reads 5 records (the real meter showed a 6th, empty row)."""
+        res, recs = commands.read_log(self.client(), safety.SafetyPolicy(1), 24, 10, True, 80)
+        self.assertTrue(res.ok, res.message)
+        self.assertLessEqual(len(recs), 5)
+
     def test_harmonics_select_and_read(self) -> None:
         res, readings = commands.read_harmonics(self.client(), safety.SafetyPolicy(1), 1234, 3, settle_s=0.0)
         self.assertTrue(res.ok, res.message)
         self.assertEqual(sorted(readings), ["F23", "F24", "F25", "F26", "F27", "F28"])
         self.assertIn("harmonic_channel_3", self.model.events_applied)
+
+
+class TestNamesMatchMonitor(unittest.TestCase):
+    """0.7.0: the admin tool, the monitor (GUI tabs, .vszh5), the exporter
+    (ab_meter_info) and Grafana use ONE set of meter names: registry.SITE_METERS
+    must equal the monitor's METER_NAMES (read as text; no monitor import)."""
+
+    def test_site_meters_equal_monitor_names(self) -> None:
+        import ast
+        import re
+        path = os.path.join(os.path.dirname(ROOT), "ab_power_meter_monitor.py")
+        if not os.path.isfile(path):
+            self.skipTest("monitor not next to AB_Admin_Module")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        block = re.search(r"^METER_NAMES[^=]*=\s*(\{.*?\n\})", text, re.S | re.M)
+        self.assertIsNotNone(block, "METER_NAMES not found in the monitor")
+        monitor = ast.literal_eval(block.group(1))
+        from ab_admin import registry
+        self.assertEqual(dict(registry.SITE_METERS), monitor)
+
+
+class TestIsoAxis(unittest.TestCase):
+    """0.7.0: whole ISO-8601 instants on the waveform time axes."""
+
+    def test_steps_and_text(self) -> None:
+        from ab_admin import iso_axis
+        self.assertEqual(iso_axis.nice_step(0.04), 0.05)
+        self.assertEqual(iso_axis.nice_step(40.0), 60.0)
+        self.assertEqual(iso_axis.iso_text(0.0, "utc", 0.05), "1970-01-01T00:00:00.000+00:00")
+        self.assertEqual(iso_axis.iso_text(0.0, "utc", 10.0), "1970-01-01T00:00:00+00:00")
+        self.assertRegex(iso_axis.iso_text(1.7e9, "local", 0.01), r"T\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$")
+        self.assertEqual(iso_axis.veusz_format("local", "-05:00"), "%VDY-%VDm-%VDdT%VDH:%VDM:%VDS.%VDf-05:00")
+        self.assertEqual(iso_axis.major_ticks(0.0, 0.25, 0.05), [0.0, 0.05, 0.1, 0.15, 0.2, 0.25])
 
 
 class TestRealCardStatus(EmulatorCase):
@@ -604,6 +644,14 @@ class TestWaveform(EmulatorCase):
             waveform.set_time_axis(path, "local")
             with vw.VeuszAppender(path) as app:
                 self.assertEqual(app.get_meta("time_axis"), "local")
+            import h5py                                         # 0.7.0: ISO tick format on the pages
+            with h5py.File(path, "r") as h5:
+                raw = h5["Veusz"]["Document"]["document"][()]
+            text = raw.decode() if isinstance(raw, bytes) else (raw[0].decode() if hasattr(raw[0], "decode") else str(raw))
+            # one line, or the writer's two-line form (date, then "T" + time) when the
+            # labels are rotated to fit; the offset follows the fraction
+            self.assertIn("T%VDH:%VDM:%VDS.%VDf", text)
+            self.assertRegex(text, r"%VDS\.%VDf[+-]\d\d:\d\d")
             self.assertIsNotNone(cap.t0_epoch)
             self.assertLess(abs(cap.t0_epoch - time.time()), 30.0)
             self.assertRegex(waveform.iso_time(cap.t0_epoch, "local"), r"^\d{4}-\d\d-\d\dT.*[+-]\d\d:\d\d$")
@@ -733,12 +781,18 @@ class TestGui(EmulatorCase):
                 box.setChecked(False)
             window.wave_this_box.setChecked(True)
             window.wave_out.setText(os.path.join(os.environ["AB_ADMIN_HOME"], "gui_wave.vszh5"))
+            for box in window.wave_chan_boxes.values():          # 0.7.0: settings set the ticks
+                box.setChecked(True)
             window._wave_settings()
             deadline = _t.time() + 20
             while not window._wave_info and _t.time() < deadline:
                 _W.QApplication.processEvents()
                 _t.sleep(0.05)
             self.assertIn("127.0.0.1", window._wave_info, window._wave_info)
+            recorded = {str(q).split("#")[0]
+                        for q in window._wave_info["127.0.0.1"]["settings"]["channels"].values()}
+            ticked = {n for n, b in window.wave_chan_boxes.items() if b.isChecked()}
+            self.assertEqual(ticked, recorded)
             saved_q = _W.QMessageBox.question
             _W.QMessageBox.question = staticmethod(lambda *a, **k: _W.QMessageBox.StandardButton.Yes)
             try:
@@ -756,6 +810,15 @@ class TestGui(EmulatorCase):
                 self.assertTrue(window._wave_curves)
             self.assertTrue(os.path.isfile(window.wave_out.text()))
             self.assertFalse(self.model.osc["ready"])
+            if window._pg is not None:                           # 0.7.0: ISO-8601 tick labels
+                window.time_axis = "local"
+                window._apply_plot_axis()
+                axis = window.wave_pv.getAxis("bottom")
+                axis.tickSpacing(1.7e9, 1.7e9 + 0.25, 1400)
+                text = axis.tickStrings([1.7e9 + 0.1], 1.0, axis._major)[0]
+                self.assertRegex(text, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$")
+                window.time_axis = "capture"
+                window._apply_plot_axis()
             window.apply_theme(True)
             window.apply_theme(False)
             shot = os.path.join(os.environ["AB_ADMIN_HOME"], "gui_smoke.png")

@@ -74,11 +74,11 @@ python tests/run_all_tests.py --quick                                 # offline 
 | `ab_meter_reader/` | **0.0.2** | Read‑only CSPv4 data‑table reader (default data source) |
 | `ab_live_plots.py` | **0.2.0** | Interactive GUI plots (pyqtgraph): one tab per meter, crosshair, legend column, zoom/pan while updating |
 | `vszh5_writer.py` | **0.0.33** | Master Veusz `.vszh5` writer + in‑place appender and `rename()` (h5py); same file in `AB_Admin_Module/` |
-| `ab_prometheus_exporter.py` | **0.2.0** | Prometheus exporter (uses the monitor as a library): continuous or single run, pull / Pushgateway / JSON, writes no files |
+| `ab_prometheus_exporter.py` | **0.3.0** | Prometheus exporter (uses the monitor as a library): continuous or single run, pull / Pushgateway / JSON, writes no files |
 | `ab_check_meters.py` | **0.0.1** | Are two meters really different? Live check (reported IP, serial, page hashes, readings) and CSV comparison, with a verdict |
 | `prototypes/pyqtgraph_live_preview.py` | 0.0.2 | Stand‑alone viewer (no files written) on `ab_live_plots.MeterPanel` |
-| `ab_grafana_dashboard.py` | **0.0.1** | Builds (and uploads) the Grafana dashboard from the meters' dict |
-| `monitoring/` | 0.0.1 – 0.0.3 | Prometheus config, Grafana provisioning + dashboard JSON, systemd units (single-run timer, Prometheus, Pushgateway), Windows scripts, `README_monitoring.md` / `.pdf` |
+| `ab_grafana_dashboard.py` | **0.1.0** | Builds (and uploads) the Grafana dashboard from the meters' dict |
+| `monitoring/` | 0.0.1 – 0.1.0 | Prometheus config, Grafana provisioning + dashboard JSON, systemd units (single-run timer, Prometheus, Pushgateway), Windows scripts, `README_monitoring.md` / `.pdf` |
 | `ab_meter_caller.py` | **1.3.0** | Drive the monitor one poll at a time from Python |
 | `ab_caller_Example.py` | 1.2.0 | Usage examples (Spyder cells) |
 | `ab_ramflush_off_Example.py` | 1.1.0 | Caller + Prometheus with RAM flush off |
@@ -97,7 +97,7 @@ python tests/run_all_tests.py --quick                                 # offline 
 | `tests/` | 0.0.1 – 0.0.5 | meter emulator, offline / memory / file‑lock / exporter / identity / live‑plot tests, GUI and headless soaks, plot memory check, Windows memory check, test runner |
 | `windows/` | 1.2.0 | Windows test kit: setup and run scripts, pinned conda‑forge specs (OpenBLAS, pyqtgraph), `START_HERE.md` |
 | `docs/` | 0.0.1 / 1.7.0 | Architecture, runbook and onboarding guides (0.0.1, md + pdf); LuaLaTeX manual source + bookmarked PDF (1.7.0) |
-| `AB_Admin_Module/` | **0.6.1** | Separate admin tool: inventory, clock sync, waveforms, logs, harmonics, tiered configuration writes |
+| `AB_Admin_Module/` | **0.7.0** | Separate admin tool: inventory, clock sync, waveforms, logs, harmonics, tiered configuration writes |
 
 ---
 
@@ -482,14 +482,18 @@ Overview row (meter UP / DOWN / STALE, seconds since the last poll, poll
 duration, fresh tables) and one row per meter with one panel per unit — every
 parameter of that unit is a trace of the same plot; values without a unit form
 a table. The dashboard JSON only *queries* Prometheus — the meters shown are
-the ones the **exporter** polls (`--ips`). The shipped
-`monitoring/grafana/dashboards/ab_power_meters.json` is a per‑meter build
-(repo `e622f0f`, 2026‑11‑27) with rows for 10.16.130.50 *East Feeder and 40ft*
-and 10.16.130.54 *Main Site Feeder*; the builder leaves out any meter that does
-not answer during its one poll, so rebuild when all meters answer or use
-`--layout repeat` (rows follow `ab_meter_up`). Five‑meter command, site meter
-table, Prometheus checklist and the *127.0.0.x* clean‑up (emulator data):
-[`monitoring/README_monitoring.md`](monitoring/README_monitoring.md) 0.0.3.
+the ones the **exporter** polls (`--ips`): the monitor's `IP_LIST`, the same
+five meters as the admin tool. **Names:** exporter 0.3.0 exports
+`ab_meter_info{ip,name}` and the builder 0.1.0 titles per-meter rows
+`Meter 10.16.130.51  GBT`, both from `METER_NAMES`, which the admin test
+`TestNamesMatchMonitor` keeps equal to the admin tool's `SITE_METERS`. The
+shipped `monitoring/grafana/dashboards/ab_power_meters.json` is the **repeat**
+layout (rows follow `ab_meter_up`, titled by IP); build a per-meter JSON for
+named rows. The exporter templates pin `AB_DATA_SOURCE=web` until the shadow
+review; `csp` also needs TCP 2222 from the exporter host to the meters.
+**Hand-off checklist for the Prometheus / Grafana administrators** (section 0),
+build commands, checks and the *127.0.0.x* clean-up:
+[`monitoring/README_monitoring.md`](monitoring/README_monitoring.md) 0.1.0.
 Provisioning, Prometheus jobs, single‑run timer, RHEL 9 and Windows steps:
 [`monitoring/README_monitoring.md`](monitoring/README_monitoring.md).
 

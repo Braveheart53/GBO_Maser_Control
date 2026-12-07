@@ -2,7 +2,7 @@
 doc_title: AB Power Meter software - architecture
 version: 0.0.1
 date: 2026-12-07
-applies_to: monitor 1.9.2, ab_meter_reader 0.0.2, ab_live_plots 0.2.0, AB Admin 0.6.1, vszh5_writer 0.0.33 (master)
+applies_to: monitor 1.9.2, ab_meter_reader 0.0.2, ab_live_plots 0.2.0, AB Admin 0.7.0, exporter 0.3.0, Grafana builder 0.1.0, vszh5_writer 0.0.33 (master)
 author: William W. Wallace, NRAO/GBO
 ---
 
@@ -153,9 +153,11 @@ N30 element 36 is the **Block Write Error Block Size ID** and element 37 is the 
   - Older files are renamed in place on the next append (`VeuszAppender.rename()`, writer 0.0.33).
 
 ### 4.4 Exporter, Prometheus, Grafana
-- `ab_prometheus_exporter.py` 0.2.0 uses the monitor as a library and serves `ab_meter_value{ip,table,parameter,unit}` and the health metrics on port 9184.
-- Grafana only *queries* Prometheus, so the meters shown are the exporter's `--ips`.
-- `AB_DATA_SOURCE` reaches the exporter through the environment. No exporter code changed for CSP.
+- `ab_prometheus_exporter.py` 0.3.0 uses the monitor as a library. On port 9184 it serves `ab_meter_value{ip,table,parameter,unit}`, the health metrics and, since 0.3.0, `ab_meter_info{ip,name}`.
+- **One meter list and one set of names.** The exporter polls the monitor's `IP_LIST` and names the meters with `METER_NAMES`; these equal the admin tool's `SITE_METERS` (checked by the admin test `TestNamesMatchMonitor`).
+- `ab_grafana_dashboard.py` 0.1.0 titles per-ip rows `Meter 10.16.130.51  GBT`, as in the admin tool and the monitor tabs. Grafana only *queries* Prometheus, so the meters shown are the exporter's `--ips`.
+- `AB_DATA_SOURCE` reaches the exporter through the environment. The service and `.bat` templates pin `web` until the shadow review; `csp` then needs TCP 2222 from the exporter host to the meters.
+- Set-up, hand-off checklist and checks: `monitoring/README_monitoring.md`.
 
 ### 4.5 GUI
 - One tab per meter, titled `IP  name` from `METER_NAMES`.

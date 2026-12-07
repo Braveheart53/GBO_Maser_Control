@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Prometheus exporter - offline tests
  Filename       : tests/test_exporter_offline.py
- Version        : 0.0.3 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.0.4 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu
@@ -42,6 +42,7 @@ Checks
 
 REVISION HISTORY
 ----------------
+0.0.4  2026-12-07  ab_meter_info{ip, name} checked (exporter 0.3.0).
 0.0.3  2026-10-27  Tests 6-9 for exporter 0.2.0; Python 3.7 supported.
 0.0.2  2026-10-26  Windows: the process test starts the exporter in its own
                    process group and stops it with CTRL_BREAK_EVENT. Under
@@ -156,6 +157,7 @@ def test_exporter_process() -> None:
             time.sleep(0.5)
         assert 'ab_meter_value{ip="127.0.0.6"' in body, body[:500]
         assert 'ab_meter_up{ip="127.0.0.6"} 1.0' in body
+        assert 'ab_meter_info{ip="127.0.0.6",name="127.0.0.6"} 1.0' in body   # exporter 0.3.0
         from windows_memory_check import running_under_wine
         try:
             proc.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGTERM)

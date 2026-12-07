@@ -1,12 +1,29 @@
 ---
-title: AB Power Meter - next steps and tests (monitor 1.9.2, admin 0.6.1)
+title: AB Power Meter - next steps and tests (monitor 1.9.2, admin 0.7.0)
 date: 2026-12-07
-bundle: AB_Power_Meter_Monitor_1.9.2_admin_0.6.1_2026-12-07.7z
+bundle: AB_Power_Meter_Monitor_1.9.2_admin_0.7.0_2026-12-07.7z
 location: C:\Users\wwallace\Claude\Projects\AB Power Meter Monitor\
 supersedes: the "Next tests" list in HANDOFF_2026-12-07_admin0.5.0_monitor1.8.1.md
 ---
 
 # Next steps and tests - monitor 1.9.2 / admin 0.6.1
+
+## Results so far (2026-12-07, real meters) and what changed
+
+| Step | Result | Action |
+|---|---|---|
+| 2 offline tests | Admin 56/56 OK on bracca (py3p12); monitor suites pass | none |
+| 3.1 probe | .51 and .54: element base 0 measured and saved; FRN 304 / 306; block write error 0 | none |
+| 4 settings, harmonics | N11 1.28 / 1.29 writes on .51 work; harmonics button works | none |
+| 4.6 Min/Max 80 + 10 | 5 records plus an empty 6th row; all stamps invalid and values 0 | 6th row fixed (commands 0.4.1). Params 80-84 are L4 (neutral) quantities: re-read from parameter 1 to judge the log / battery |
+| 5 Waveform, local axis | ticks showed only "03.870" | admin 0.7.0: whole ISO-8601 instant on every major tick (GUI and Veusz) |
+| 5 Read settings | channel ticks not changed | admin 0.7.0: ticks set to the recorded channels (e.g. V3 + I3) |
+| Monitoring names | Grafana rows by IP only | exporter 0.3.0 `ab_meter_info{ip,name}`; Grafana builder 0.1.0 rows "Meter 10.16.130.51  GBT" |
+| 7 shadow run | pending (weekend) | - |
+
+**Next on the meters:**
+- **4.6b:** `log minmax --first-param 1 --count 10` on .51 and .54. Valid stamps there mean the log and clock work, and params 80-84 are just not measured.
+- **5 again:** with 0.7.0, check the ISO ticks with Local and UTC, and Read settings with a meter set to V3 / I3.
 
 ## 0. Versions in this bundle
 

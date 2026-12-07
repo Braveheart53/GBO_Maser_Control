@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Admin - waveform recorder
  Filename       : ab_admin/waveform.py
- Version        : 0.5.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.6.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -71,6 +71,10 @@ REVISION HISTORY
 0.2.0  2026-12-04  First version (Phase 3 of plan v0.0.5).
 0.3.1  2026-12-04  Capture-level lock per meter (no two recorders on one meter);
                    tier checked before the trigger.
+0.6.0  2026-12-07  Local / UTC pages: every major tick shows the whole ISO-8601 instant
+                   (iso_axis.veusz_format, e.g. 2026-12-06T20:04:03.870000-05:00); the page
+                   title marks the meter's own stamp as "meter clock" (the .54 clock runs
+                   about 9.5 h behind, so it differs from the first-sample time).
 0.5.0  2026-12-07  Time axis choice: capture time (s), local time or UTC.  Every capture
                    stores the PC (NTP) time of its first sample (trigger write time minus
                    the pretrigger cycles) and two date datasets (_t_local, _t_utc); the
@@ -96,10 +100,10 @@ import math
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from . import codec, commands, registry, safety
+from . import codec, commands, iso_axis, registry, safety
 from .client import MeterAdminClient
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 # %% ===========================================================================
 #    CONSTANTS
@@ -566,9 +570,12 @@ def _document(vw: Any, listing: List[Dict[str, Any]], axis: str) -> str:
             xlabel = "UTC; first sample {0}".format(m.get("t0_utc", ""))
         else:
             xlabel = "Time from the first sample (s)"
+        # 0.6.0: whole ISO-8601 instant on every major tick (Veusz's automatic date
+        # format showed only the seconds on a 0.23 s capture).
+        fmt = iso_axis.veusz_format(axis, m.get("t0_local", "")[-6:]) if dated else ""
         panels = [vw.Panel(traces=t, xlabel=xlabel, ylabel=u, title=u,
                            xmode="datetime" if dated else "numeric",
-                           x_autorange="exact" if dated else "next-tick")
+                           x_autorange="exact" if dated else "next-tick", datetime_format=fmt)
                   for t, u in ((volts, "Voltage (V, primary)"), (amps, "Current (A, primary)")) if t]
         checks = "  ".join("{0} rms {1:.4g} vs F14 {2}".format(
             c.get("quantity", n), c.get("rms") or 0.0,
@@ -583,7 +590,8 @@ def _document(vw: Any, listing: List[Dict[str, Any]], axis: str) -> str:
             **{k: m.get(k, "") for k in ("ip", "name", "tag", "meter_stamp", "started_local", "type",
                                         "chrono_ref", "ratios", "t0_local", "t0_utc")})
         vw.grid_page(doc, "{0}_{1}".format(m["tag"], registry.short_name(m["ip"])), panels,
-                     title="{0} {1} {2} {3}".format(m["ip"], m.get("name", ""), m["tag"], m["meter_stamp"]),
+                     title="{0} {1} {2} (meter clock {3})".format(m["ip"], m.get("name", ""), m["tag"],
+                                                                   m["meter_stamp"]),
                      columns=1, notes=notes)
     return doc.text()
 

@@ -7,7 +7,9 @@
 #
 # The exporter handles SIGTERM itself, so `systemctl stop ab-exporter` is a
 # clean shutdown.  It polls on --interval and serves /metrics on --port.
-# Version: 1.2.0 (2026-10-27) - StartLimitBurst/StartLimitIntervalSec moved to
+# Version: 1.3.0 (2026-12-07) - Environment=AB_DATA_SOURCE=web pinned (monitor 1.8+
+#          defaults to CSP); exporter 0.3.0 adds ab_meter_info{ip,name}.
+# 1.2.0 (2026-10-27) - StartLimitBurst/StartLimitIntervalSec moved to
 #          [Unit]: systemd >= 230 (RHEL 9: 252) ignores the interval in
 #          [Service]. Exporter 0.2.0 writes no files.
 # 1.1.0 (2026-10-26) - exporter 0.1.0: --max-history is accepted but
@@ -26,6 +28,10 @@ Type=simple
 # __USER_LINE__  (system mode sets "User=abmeter"; user mode omits it)
 __USER_LINE__
 WorkingDirectory=__INSTALL_DIR__
+# Data source of the meter tables (monitor >= 1.8.0 defaults to "csp", TCP 2222).
+# "web" = the web pages, exactly as 1.7.x, until the shadow review is done
+# (docs/AB_Operator_Runbook.md section 7); then "csp" (needs TCP 2222 to the meters).
+Environment=AB_DATA_SOURCE=web
 ExecStart=__PYTHON__ __INSTALL_DIR__/ab_prometheus_exporter.py \
           --ips __IPS__ --port __PORT__ --interval __INTERVAL__ --max-history __MAXHIST__
 

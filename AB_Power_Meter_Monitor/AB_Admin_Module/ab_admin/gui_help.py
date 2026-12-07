@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Admin - GUI help texts
  Filename       : ab_admin/gui_help.py
- Version        : 0.6.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.7.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Created        : 2026-12-07
@@ -30,13 +30,14 @@ GUI code short and lets the texts be reviewed in one place.
 REVISION HISTORY
 ----------------
 0.6.0  2026-12-07  First version (user request: pop-up descriptions everywhere).
+0.7.0  2026-12-07  'Read settings' text: it now sets the channel tick boxes.
 ===============================================================================
 """
 from __future__ import annotations
 
 from typing import Dict
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 #: Help of the widgets that are attributes of AdminWindow.
 WIDGETS: Dict[str, str] = {
@@ -169,9 +170,11 @@ TEXTS: Dict[str, str] = {
                             "threshold to this PC's time (needs T1 and the password). Meters switched off "
                             "with 'meter-settings --clock-sync off' (e.g. .54) are never written; the "
                             "result shows a suggested clock trim.",
-    "Read settings (read only)": "Read settings: oscillograph type, available channels and sample rate "
-                                 "of the ticked meters (read only). Optional - every capture reads them "
-                                 "again.",
+    "Read settings (read only)": "Read settings: oscillograph type, recorded channels and sample rate "
+                                 "of the ticked meters (read only). The channel tick boxes are then set "
+                                 "to exactly what those meters record (e.g. Ch-A = V3, Ch-B = I3 ticks "
+                                 "V3 and I3). To record other quantities, change N11 parameters 1.28 / "
+                                 "1.29 first (Tables tab, tier 2). Optional - every capture reads them again.",
     "Browse ...": "Browse: choose the file.",
     "Refresh audit log": "Refresh: show the newest 500 audit records.",
     "Probe meter (read only)": WIDGETS["btn_probe"],

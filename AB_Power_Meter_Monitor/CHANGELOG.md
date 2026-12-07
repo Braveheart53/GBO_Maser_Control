@@ -8,6 +8,15 @@ date: 2026-12-07
 
 Newest first. These sections were moved out of `README.md` on 2026-12-07 so that the README stays a quick start and reference; the text is unchanged. The release bundles and their contents are listed in `BUNDLE_MANIFEST.txt`.
 
+
+## Exporter 0.3.0 / Grafana builder 0.1.0 (2026-12-07, monitor unchanged at 1.9.2)
+
+* `ab_prometheus_exporter.py` 0.3.0 exports `ab_meter_info{ip, name}` (constant 1) with the monitor's `METER_NAMES`, the same names as the admin tool and the monitor tabs. Existing series and labels are unchanged.
+* `ab_grafana_dashboard.py` 0.1.0 titles each meter row "Meter 10.16.130.51  GBT" by default, the same as the admin tool's meter list; `--names` still overrides single meters.
+* Both use the monitor's `IP_LIST` (.50 to .54), the same five meters as the admin tool's `SITE_METERS`.
+* Templates: `ab-exporter.service` 1.3.0, `abmeter.service` 1.3.0, `ab-exporter-once.service` 0.0.3 and both Windows exporter `.bat` files 0.0.2 set `AB_DATA_SOURCE=web`. Since 1.8.0 the monitor defaults to CSP, which an upgraded exporter would otherwise have used before the shadow review (CSP also needs TCP 2222).
+* `monitoring/README_monitoring.md` 0.1.0 adds a hand-off checklist for the Prometheus/Grafana administrators, one name table, the data-source and port requirements, and new checks.
+
 ## Monitor 1.9.2
 
 * `vszh5_writer.py` is now the **master writer 0.0.33**: master 0.0.32 from the

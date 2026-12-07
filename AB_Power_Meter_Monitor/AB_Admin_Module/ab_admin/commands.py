@@ -57,6 +57,9 @@ REVISION HISTORY
 0.0.2  2026-12-03  Verified on Python 3.7.12 (header only; code unchanged).
 0.4.0  2026-12-07  Min/Max selection clamped to parameter 84 (first 80 + 10 records was
                    rejected by the meter: N30 block size 9 = N22, parameter 2); read_harmonics().
+0.4.1  2026-12-07  read_log reads only the records the meter was asked for (the clamped
+                   count) and stops at an empty record: Min/Max 80 + 10 showed a 6th,
+                   all-zero row (real meter, 2026-12-07).
 ===============================================================================
 """
 
@@ -73,7 +76,7 @@ from . import safety
 from .client import MeterAdminClient, TableReading
 from .schema_pm2 import LOG_ID
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 
 # %% ===========================================================================
@@ -195,12 +198,21 @@ def read_log(client: MeterAdminClient, policy: safety.SafetyPolicy, log_id: int,
     if not result.ok:
         return result, records
     table = LOG_TABLE[log_id]
+    # 0.4.1: read only as many records as the selection asked for (the plan may have
+    # clamped ``count``, e.g. Min/Max 80 + 10 -> 5); one more read returns an empty record.
+    # (computed, not taken from the plan: an unchanged N22 field has no plan entry)
+    wanted = int(count)
+    if log_id == 24:
+        from .schema_pm2 import MINMAX_PARAMETERS
+        wanted = min(wanted, max(MINMAX_PARAMETERS) - int(first_minmax_parameter) + 1)
     last_counter: Optional[float] = None
-    for _ in range(max(1, count)):
+    for _ in range(max(1, int(wanted))):
         reading = client.read_table(table)
         counter_key = next((k for k in reading.values if "being_returned" in k), None)
         counter = reading.values[counter_key].value if counter_key else None
         if counter is not None and counter == last_counter:
+            break
+        if records and counter is not None and not counter:   # counter 0 = no record left
             break
         last_counter = counter
         records.append(reading)

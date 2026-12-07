@@ -1,12 +1,22 @@
 ---
 doc_title: AB Power Meter Admin - change history
-version: 0.6.1
+version: 0.7.0
 date: 2026-12-07
 ---
 
 # AB Power Meter Admin - change history
 
 Newest first. Moved out of `README_admin.md` on 2026-12-07; the text is unchanged.
+
+## Admin 0.7.0 (2026-12-07)
+
+From the real-meter test feedback of 2026-12-07:
+
+* **Waveform time axes (local / UTC).** Every major tick shows the whole ISO-8601 instant, e.g. `2026-12-06T20:04:03.870-05:00`. Before, pyqtgraph shortened the labels to `03.870` on a 0.23 s capture. The new `ab_admin/iso_axis.py` sets the tick step from the label width; minor ticks have no text.
+* **Veusz pages** use the same instant as their tick format (`%VDY-%VDm-%VDdT%VDH:%VDM:%VDS.%VDf-05:00`; Veusz has no millisecond code, so the fraction has 6 digits). The writer puts the date and the time on two lines when the labels must be rotated to fit. The page title marks the meter's own stamp as "meter clock".
+* **Read settings** (Waveform tab) ticks exactly the channels the ticked meters record (for example Ch-A = V3, Ch-B = I3 ticks V3 and I3) and unticks the rest.
+* **Min/Max log** reads only the records the meter was asked for: first parameter 80 + 10 records gave 5 records plus an empty 6th row (`commands` 0.4.1).
+* Tests: 59 (new: ISO axis, Min/Max record count, ticks after Read settings, Veusz tick format, and `TestNamesMatchMonitor`: `SITE_METERS` must equal the monitor's `METER_NAMES`, the names the exporter and Grafana use).
 
 ## Admin 0.6.1 (2026-12-07)
 

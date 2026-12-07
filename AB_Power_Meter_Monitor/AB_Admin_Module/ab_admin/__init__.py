@@ -11,7 +11,7 @@
  Title          : AB Power Meter Admin package (higher-access companion of the
                   AB Power Meter Monitor; the monitor itself is NOT changed)
  Filename       : ab_admin/__init__.py
- Version        : 0.6.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.7.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -61,9 +61,12 @@ REVISION HISTORY
                    (texts in gui_help.py).
 0.6.1  2026-12-07  vszh5_writer.py 0.0.32 -> master 0.0.33 (adds VeuszAppender.rename; additions
                    only - waveform recordings are unchanged).
+0.7.0  2026-12-07  Real-meter feedback 2026-12-07: iso_axis.py (whole ISO-8601 instant on every
+                   major tick, GUI and Veusz pages); 'Read settings' ticks the recorded
+                   channels; Min/Max log reads no extra empty record (commands 0.4.1).
 ===============================================================================
 """
 
-__version__ = "0.6.1"
+__version__ = "0.7.0"
 
 __all__ = ["__version__"]

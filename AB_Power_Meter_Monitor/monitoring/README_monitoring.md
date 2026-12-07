@@ -1,17 +1,53 @@
 ---
-title: AB Power Meters - Prometheus and Grafana set-up
-version: 0.0.3
-date: 2026-11-28
+doc_title: AB Power Meters - Prometheus and Grafana set-up
+version: 0.1.0
+date: 2026-12-07
+applies_to: monitor 1.9.2, ab_prometheus_exporter 0.3.0, ab_grafana_dashboard 0.1.0, AB Admin 0.7.0
 author: William W. Wallace, NRAO/GBO
 ---
 
 # AB Power Meters — Prometheus and Grafana
 
-Live dashboards of the Allen‑Bradley site power meters: one row per meter
-(IP address), one plot per unit with every parameter of that unit as a trace.
-The meters are read by `ab_prometheus_exporter.py` 0.2.0, which uses the monitor
-(`ab_power_meter_monitor.py` ≥ 1.6.2, 1.6.4 recommended) as a library and
-**writes no files**.
+Live dashboards of the Allen‑Bradley site power meters: one row per meter, one
+plot per unit with every parameter of that unit as a trace. The meters are read
+by `ab_prometheus_exporter.py` 0.3.0, which uses the monitor
+(`ab_power_meter_monitor.py` 1.9.2) as a library and **writes no files**.
+
+**Same meters, same names as the admin tool.** The exporter polls the
+monitor's `IP_LIST` and names the meters with the monitor's `METER_NAMES`.
+These are the same five meters and names as the admin tool's `SITE_METERS`, and
+an admin test (`TestNamesMatchMonitor`) fails if the two lists ever differ:
+
+| IP | Name (admin tool, monitor tabs, `ab_meter_info`, Grafana rows) | Connected (2026‑12) |
+|---|------|---|
+| 10.16.130.50 | East Feeder and 40ft | not yet |
+| 10.16.130.51 | GBT | yes |
+| 10.16.130.52 | 20m and 85-1 and Interferometer | not yet |
+| 10.16.130.53 | 140ft | not yet |
+| 10.16.130.54 | Main Site Feeder | yes |
+
+To rename a meter, change **both** `METER_NAMES` (monitor) and `SITE_METERS`
+(`AB_Admin_Module/ab_admin/registry.py`), run the tests, restart the exporter
+and rebuild the dashboard (section 3).
+
+## 0. Hand-off: what the Prometheus / Grafana administrator must do
+
+Whoever runs the exporter host, Prometheus and Grafana needs the bundle
+(`AB_Power_Meter_Monitor_<ver>_admin_<ver>_<date>.7z`), this guide, and the
+following. Everything is read only towards the meters.
+
+| # | Requirement | Detail | How to check |
+|-|----|--------------|------|
+| 1 | **Exporter host** | Linux (RHEL 9 tested by script, Python 3.7 from conda‑forge) or Windows. Install the **whole bundle folder**: the exporter imports `ab_power_meter_monitor.py`, which needs `ab_meter_reader/` for the CSP source. | `python ab_prometheus_exporter.py --once --print-json --ips 10.16.130.51` prints one JSON line, exit code 0 |
+| 2 | **Network: exporter host to the meters** | TCP **80** (web pages) to 10.16.130.50–.54. TCP **2222** (CSP) as well when `AB_DATA_SOURCE` is `csp` or `shadow`. Outgoing only; the meters never connect back. | `python AB_Admin_Module/ab_admin_cli.py probe --ip 10.16.130.51` (read only) lists 80 and 2222 as open |
+| 3 | **Network: Prometheus to the exporter** | TCP **9184** (`--port`) on the exporter host, or TCP 9091 to a Pushgateway for single runs. RHEL: `firewall-cmd --permanent --add-port=9184/tcp`. | Prometheus *Status → Targets*: `ab_power_meter` **UP** |
+| 4 | **Meter list** | All five IPs (the default of `install.sh`, `ab-exporter.service` and both Windows `.bat` files). A meter that is not connected yet costs a few seconds per poll and shows *DOWN*. | `count by (ip) (ab_meter_up)` returns 5 lines |
+| 5 | **Data source** | The templates set `AB_DATA_SOURCE=web` (exactly the 1.7 behaviour). Switch to `csp` (about 3x faster, full float precision, web fallback) only after the monitor's shadow review (`docs/AB_Operator_Runbook.md` section 7), then restart the exporter. Without the variable, monitor 1.8+ uses **csp**. | `systemctl show ab-exporter -p Environment` |
+| 6 | **Exporter version 0.3.0** | Adds `ab_meter_info{ip,name}`. All other metric names and labels are unchanged, so existing history and dashboards keep working. | `ab_meter_build_info` shows `version="0.3.0"` |
+| 7 | **Prometheus job** | `job_name: ab_power_meter`, target `exporter-host:9184`, `scrape_interval` = the exporter's `--interval` (30 s). Copy from `monitoring/prometheus/prometheus.yml`. | `promtool check config prometheus.yml` |
+| 8 | **Grafana data source** | Prometheus data source with uid `ab-prometheus` (`grafana/provisioning/datasources/ab_prometheus.yaml`), or pick another in the dashboard's *Data source* drop‑down. | dashboard *Overview* row shows data |
+| 9 | **Grafana dashboard** | Build it with `ab_grafana_dashboard.py` 0.1.0 (section 3): rows are titled `Meter 10.16.130.51  GBT`, as in the admin tool. Import the JSON, provision it, or upload it with a service‑account token in `GRAFANA_TOKEN`. | one row per meter, with the name |
+| 10 | **Clock** | The plots use the exporter host's clock: keep `chronyd` (Linux) or w32time (Windows) running. | `chronyc tracking` |
 
 ![Per-meter dashboard (Grafana 12.2, emulated meters)](grafana/ab_power_meters_example.png)
 
@@ -88,6 +124,7 @@ psutil and prometheus_client.
 | Python 3.7 | conda‑forge via Miniforge (`install.sh --mamba --py37`); never the system `python3` (3.9) |
 | Environment location | under the install folder (`/opt/abmeter/env`), not in root's home: the `abmeter` service account must read it, and SELinux does not let services run programs from home folders |
 | SELinux (enforcing) | `install.sh` labels `env/bin`, `venv/bin` and the wrapper `bin_t` (`semanage fcontext` + `restorecon`; `chcon` if `policycoreutils-python-utils` is missing). Check denials with `ausearch -m AVC -ts recent` |
+| Outgoing to the meters | TCP 80, plus TCP 2222 for `AB_DATA_SOURCE=csp` / `shadow` (firewalld allows outgoing by default; check any site ACL between the exporter host and 10.16.130.0/24) |
 | firewalld | Prometheus on another host must reach port 9184: `--open-port`, or `firewall-cmd --permanent --add-port=9184/tcp && firewall-cmd --reload`; 9091 (Pushgateway), 9090 (Prometheus), 3000 (Grafana) likewise when used remotely |
 | systemd 252 | units verified with `systemd-analyze verify`; `StartLimitBurst` / `StartLimitIntervalSec` now in `[Unit]` (in `[Service]` the interval was ignored) |
 | Prometheus, Pushgateway | not in the RHEL repositories: official release tarballs + `monitoring/systemd/prometheus.service`, `pushgateway.service` |
@@ -133,71 +170,53 @@ PromQL query against Prometheus; the only IP addresses in it are label
 polled and Prometheus stored under that `ip` label — so the meter list that
 matters is the **exporter's** `--ips`, not the JSON.
 
-**Which JSON.** Two layouts are built by `ab_grafana_dashboard.py`:
+**Which JSON.** Two layouts are built by `ab_grafana_dashboard.py` 0.1.0:
 
-| Layout | Rows | When a meter is added |
-|---|---|---|
-| `--layout per-ip` (default) | one fixed row per meter **that answered while the JSON was built**, with friendly names from `--names` | rebuild the JSON |
-| `--layout repeat` | one row repeated by Grafana for every `ip` in `ab_meter_up` (variable *Meter*) | nothing to do — the row appears by itself |
+| Layout | Rows | Row title | When a meter is added |
+|---|---|---|---|
+| `--layout per-ip` (default) | one fixed row per meter **that answered while the JSON was built** | `Meter 10.16.130.51  GBT` (name from `METER_NAMES`; `--names` overrides) | rebuild the JSON |
+| `--layout repeat` | one row repeated by Grafana for every `ip` in `ab_meter_up` (variable *Meter*) | `Meter 10.16.130.51` (Grafana cannot put a second label into a repeated row title) | nothing to do |
 
-Since repository commit `e622f0f` (2026‑11‑27) the shipped
-`grafana/dashboards/ab_power_meters.json` is a **per‑ip** build with two rows,
-*East Feeder and 40ft (10.16.130.50)* and *Main Site Feeder (10.16.130.54)*.
-Build it on a host that can reach the meters (PowerShell: line continuation
-with a back‑tick; cmd: `^`; Linux: `\`):
+The shipped `grafana/dashboards/ab_power_meters.json` is a **repeat** build, so
+it works without a rebuild but shows IPs only. **For named rows, build a per‑ip
+JSON** on a host that reaches the meters. Since 0.1.0 the names come from the
+monitor automatically and `--names` is no longer needed:
 
 ```
-# PowerShell - the same command as one --names string, split for readability
-$names = "10.16.130.50=East Feeder and 40ft," +
-         "10.16.130.51=GBT," +
-         "10.16.130.52=20m and 85-1 and Interferometer," +
-         "10.16.130.53=140ft," +
-         "10.16.130.54=Main Site Feeder"
-python ab_grafana_dashboard.py `
-  --ips 10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54 `
-  --names $names `
-  --out monitoring/grafana/dashboards/ab_power_meters.json
+python ab_grafana_dashboard.py --ips 10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54 --out monitoring/grafana/dashboards/ab_power_meters.json
 ```
 
 The default inventory source (`--from-poll`) polls the meters **once**
-(headless, no files except the dashboard JSON) and makes one panel per unit
-that each meter actually reported. **A meter that does not answer during that
-one poll gets no row**; the builder then prints
-`WARNING: no answer from … - not in the dashboard`. This is why the shipped
-JSON has rows for .50 and .54 only although five IPs were passed. To get all
-five rows, either
+(headless, no files except the dashboard JSON) and makes one panel per unit that
+each meter actually reported. **A meter that does not answer during that one
+poll gets no row**; the builder then prints
+`WARNING: no answer from … - not in the dashboard`. Today only .51 and .54
+answer, so a per‑ip build has two rows. When another meter is connected,
+either
 
-1. rebuild when every meter answers (check first with `python ab_check_meters.py`), or
-2. build `--layout repeat` (rows follow `ab_meter_up`; a meter that is down still
+1. rebuild once it answers (check first with `python ab_check_meters.py`), or
+2. use `--layout repeat` (rows follow `ab_meter_up`; a meter that is down still
    gets a row, shown *DOWN*), or
-3. let the exporter poll all five for a while and build from what Prometheus
-   stored: `--from-prometheus http://prometheus:9090` (only meters that have
-   reported values appear).
+3. build from what Prometheus stored: `--from-prometheus http://prometheus:9090`
+   (only meters that have reported values appear).
 
 Other inventory sources: `--from-exporter http://host:9184/metrics`,
-`--from-json line.json`.
+`--from-json line.json`. If the builder runs where the monitor cannot be
+imported, rows fall back to the IP; pass `--names "10.16.130.51=GBT,..."` then.
 
-**Site meters (2026‑11).**
-
-| IP | Name (`--names`) | In the shipped JSON |
-|---|---|---|
-| 10.16.130.50 | East Feeder and 40ft | yes |
-| 10.16.130.51 | GBT | no (did not answer during the build) |
-| 10.16.130.52 | 20m and 85-1 and Interferometer | no (did not answer during the build) |
-| 10.16.130.53 | 140ft | no (did not answer during the build) |
-| 10.16.130.54 | Main Site Feeder | yes |
-
-**The exporter must poll the same meters.** The monitor's `IP_LIST`, the
-exporter's default, and the shipped `windows/ab_exporter_continuous.bat` /
-`ab_exporter_once.bat` (`set "IPS=10.16.130.50,10.16.130.54"`) list two
-meters. For five, start the exporter with all five — in both `.bat` files:
+**Names in your own panels.** `ab_meter_info{ip,name}` (constant 1) lets any
+query carry the name, e.g.
 
 ```
-set "IPS=10.16.130.50,10.16.130.51,10.16.130.52,10.16.130.53,10.16.130.54"
+ab_meter_value{unit="V"} * on (job, instance, ip) group_left (name) ab_meter_info
 ```
 
-or `install.sh --ips 10.16.130.50,…,10.16.130.54` on Linux. A meter the
-exporter does not poll stays *No data* in every layout.
+with the legend `{{name}} {{parameter}}`.
+
+**The exporter must poll the same meters.** The monitor's `IP_LIST` (the
+exporter's default), `install.sh`, `ab-exporter.service` and both Windows
+`.bat` files list all five meters. A meter the exporter does not poll stays
+*No data* in every layout.
 
 **Data source.** The JSON selects the data source with uid `ab-prometheus`
 (the provisioned one). If your Prometheus data source has another uid, pick it
@@ -214,6 +233,8 @@ Run in Prometheus (*Query* page) or Grafana *Explore*:
 | `ab_meter_up{job="ab_power_meter"}` | 1 for every meter that answers |
 | `time() - ab_meter_last_poll_timestamp_seconds` | below 3 × `--interval` |
 | `count by (ip) (ab_meter_value)` | a non‑zero count for every answering meter |
+| `ab_meter_info` | five lines, `name` as in the table at the top (exporter 0.3.0) |
+| `ab_meter_build_info` | `version="0.3.0"`, `monitor_version="1.9.2"` |
 
 ### Dashboard shows `127.0.0.x` instead of the meter IPs
 
@@ -251,6 +272,11 @@ by job only and still lists every `ip` of that job).
 |---|---|---|
 | Linux / RHEL 9 | `sudo ./install.sh --mamba --py37 --only-exporter --ips …` installs and starts `ab-exporter.service` | `… --once-timer --push-gateway http://host:9091 --once-period 60` installs `ab-exporter-once.service` + `.timer` (templates in `monitoring/systemd/`) |
 | Windows | `windows\ab_exporter_continuous.bat` | edit `windows\ab_exporter_once.bat`, then `schtasks /Create /TN "AB meters single poll" /SC MINUTE /MO 1 /TR "C:\ABMeter\monitoring\windows\ab_exporter_once.bat"` |
+
+**Data source.** `ab-exporter.service`, `ab-exporter-once.service` and both
+`.bat` files set `AB_DATA_SOURCE=web`. After the shadow review, change it to
+`csp` (`systemctl edit ab-exporter`, or the `set` line in the `.bat`) and restart
+the exporter. The metrics, names and units are the same in both modes.
 
 Exit codes of `--once`: 0 = at least one meter answered, 1 = none did,
 2 = the push failed. Stop a continuous exporter with Ctrl+C, Ctrl+Break
@@ -309,7 +335,14 @@ Python 3.7.12 throughout:
   the rendered `ExecStart` pushed to the Pushgateway; all units pass
   `systemd-analyze verify`.
 
-**Not verified here:** an actual RHEL 9 machine. The tests ran on Ubuntu 24.04
+**2026‑12‑07 (exporter 0.3.0, builder 0.1.0):**
+- `tests/test_exporter_offline.py` (7 checks, including `ab_meter_info`) and `tests/test_grafana_dashboard.py` (4, named rows) pass on Python 3.7.12.
+- The rendered `ab-exporter.service`, `abmeter.service` and `ab-exporter-once.service` pass `systemd-analyze verify`.
+- The admin test `TestNamesMatchMonitor` confirms that the admin and monitor name lists are equal.
+
+These tests use emulated meters at `127.0.0.x`; nothing was sent to the meter subnet, Prometheus or Grafana.
+
+**Not verified here:** an actual RHEL 9 machine, and the site's Prometheus and Grafana servers. The tests ran on Ubuntu 24.04
 (glibc 2.39; RHEL 9 has 2.34, above the 2.28 the wheels need), so the SELinux
 and firewalld branches of `install.sh` and the systemd units under a real
 systemd were not exercised. A first install on the RHEL 9 host should be
@@ -327,6 +360,9 @@ checked with `systemctl status`, `journalctl -u ab-exporter*` and
 | *Datasource ab-prometheus was not found* | pick your Prometheus in the *Data source* drop‑down and save |
 | Repeated rows empty (custom dashboards) | match a multi-value variable with `ip=~"$ip"`: Grafana regex-escapes it for Prometheus |
 | Pushed values never change | the single runs stopped; *Meter answering* shows STALE; check the timer / task |
+| Rows titled by IP only | repeat layout, or the builder could not import the monitor: build `--layout per-ip`, or pass `--names` |
+| `ab_meter_info` missing | exporter older than 0.3.0: install the bundle's `ab_prometheus_exporter.py` and restart it |
+| Meter DOWN, the web page opens in a browser | `AB_DATA_SOURCE=csp` but TCP 2222 is blocked: open it, or set `web` |
 | Duplicate traces | pulled and pushed data under the same job — give one of them another `--push-job` |
 | `400` from the Pushgateway | do not combine pushes with `--timestamps` (the exporter never does) |
 | `prometheus_client` missing on Python 3.7 | `pip install prometheus_client==0.17.1` |
@@ -354,4 +390,5 @@ checked with `systemctl status`, `journalctl -u ab-exporter*` and
 | Version | Date | Change |
 |---|---|---|
 | 0.0.1 – 0.0.2 | 2026‑10‑27 | Release 1.6.4 / 1.7.0 set‑up guide (see the change log in `README.md`) |
+| 0.1.0 | 2026‑12‑07 | Hand-off checklist (section 0); one name table for the admin tool, the monitor, the exporter and Grafana; exporter 0.3.0 `ab_meter_info`; builder 0.1.0 named rows by default; data source `AB_DATA_SOURCE` (web pinned in the templates, TCP 2222 for csp); shipped JSON is the repeat layout; all five meters in every template; checks and troubleshooting rows |
 | 0.0.3 | 2026‑11‑28 | Dashboard JSON is now the per‑ip build (repo `e622f0f`); site meter table; builder skips non‑answering meters; exporter `--ips` must list every meter; Prometheus checklist; 127.0.0.x clean‑up; refs [9], [10] |

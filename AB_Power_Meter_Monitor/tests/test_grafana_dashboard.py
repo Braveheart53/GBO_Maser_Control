@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Grafana dashboard builder - offline tests
  Filename       : tests/test_grafana_dashboard.py
- Version        : 0.0.1 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.0.2 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu
@@ -40,6 +40,7 @@ Run:  python tests/test_grafana_dashboard.py     or     pytest tests/
 REVISION HISTORY
 ----------------
 0.0.1  2026-10-27  First version (dashboard builder 0.0.1, exporter 0.2.0).
+0.0.2  2026-12-07  Row titles "Meter <ip>  <name>" (dashboard builder 0.1.0).
 ===============================================================================
 """
 
@@ -103,7 +104,7 @@ def test_per_ip_layout() -> None:
     assert len(ids) == len(set(ids)), "panel ids must be unique"
     assert not _overlaps(panels), _overlaps(panels)
     rows = [p["title"] for p in panels if p["type"] == "row"]
-    assert rows == ["Overview", "Meter Maser ({0})".format(HOSTS[0]), "Meter " + HOSTS[1]], rows
+    assert rows == ["Overview", "Meter {0}  Maser".format(HOSTS[0]), "Meter " + HOSTS[1]], rows
     for ip in HOSTS:
         units = [u for u in inv[ip] if u]
         series = [p for p in panels if p["type"] == "timeseries" and 'ip="{0}"'.format(ip) in p["targets"][0]["expr"]]

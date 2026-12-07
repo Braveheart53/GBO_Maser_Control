@@ -10,7 +10,7 @@
 ===============================================================================
  Title          : AB Power Meter Prometheus Exporter
  Filename       : ab_prometheus_exporter.py
- Version        : 0.2.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
+ Version        : 0.3.0 (Semantic Versioning 2.0.0, MAJOR.MINOR.PATCH)
  Author         : William W. Wallace
  Company        : NRAO/GBO
  Email          : wwallace@nrao.edu   (alt: naval.antennas@gmail.com)
@@ -129,6 +129,10 @@ REFERENCES
 
 REVISION HISTORY
 ----------------
+0.3.0  2026-12-07  NEW ab_meter_info{ip, name} (constant 1): the display names of the
+                   monitor's METER_NAMES, the same names as the admin tool and the
+                   monitor tabs (10.16.130.51 = GBT ...).  Existing series and labels are
+                   unchanged, so stored history and dashboards keep working.
 0.2.0  2026-10-27  Continuous and single-run operation for Grafana.
                    * --once (one poll, exit code), --count N, --no-http.
                    * --push-gateway / --push-job / --push-instance: every poll
@@ -193,7 +197,7 @@ except ImportError as exc:  # pragma: no cover - environment guard
 
 import ab_power_meter_monitor as abm  # noqa: E402  (library use only)
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 EXPORTER_VERSION = __version__          # 0.0.x name, kept
 METRIC_PREFIX = "ab_meter"
 
@@ -525,6 +529,12 @@ class ABMeterCollector:
                 counter.add_metric([ip, tname], float(count))
             yield counter
 
+        names = GaugeMetricFamily("{0}_info".format(METRIC_PREFIX),
+                                  "Meter display name (constant 1); same names as the admin tool.",
+                                  labels=["ip", "name"])
+        for ip in self._ip_list:
+            names.add_metric([ip, getattr(abm, "METER_NAMES", {}).get(ip, ip)], 1.0)
+        yield names
         up = GaugeMetricFamily("{0}_up".format(METRIC_PREFIX), "1 if the meter answered the last poll.",
                                labels=["ip"])
         for ip in self._ip_list:
